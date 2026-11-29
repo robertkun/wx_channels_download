@@ -53,3 +53,6 @@ docs/.vitepress/dist
 .env
 .dev.vars*
 deploy.sh
+
+# 本机配置：含 sphCookie 等凭据，只在本地保留
+config.yaml
