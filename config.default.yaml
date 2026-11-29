@@ -3,8 +3,8 @@ api:
   port: 2024
 
 download:
-  # 页面上手动下载进 video-farmer/manual，不和按日期的自动下载混在一起
-  dir: "%UserDownloads%/video-farmer/manual"
+  # 页面上手动下载进 video-factory/manual，不和按日期的自动下载混在一起
+  dir: "%UserDownloads%/video-factory/manual"
 
 cloudflare:
   sphCookie: ""  # 登录 https://yuanbao.tencent.com 后复制 Cookie；本机写在 config.yaml（不入库）

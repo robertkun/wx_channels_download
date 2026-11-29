@@ -56,3 +56,6 @@ deploy.sh
 
 # 本机配置：含 sphCookie 等凭据，只在本地保留
 config.yaml
+
+# 改名前后的数据库备份（含历史下载路径）
+*.db.bak-*
