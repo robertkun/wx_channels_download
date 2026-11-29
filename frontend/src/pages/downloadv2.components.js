@@ -453,6 +453,7 @@ export function DownloadV2TaskActions(props) {
     DownloadV2AudioAction({ store: vm$, task: task$ }),
     DownloadV2RemakeAction({ store: vm$, task: task$ }),
     DownloadV2AnalyzeAction({ store: vm$, task: task$ }),
+    DownloadV2CanvasAction({ store: vm$, task: task$ }),
     DownloadV2TaskActionButton({
       icon: "trash2",
       title: "删除",
@@ -1543,7 +1544,7 @@ export function ReverseFrameChoice(props) {
       class: "reverse-frame-choice",
       attributes: { n: name },
     },
-    [option("3", "3 张"), option("all", "全部")],
+    [option("3", "约 3 镜"), option("all", "全部")],
   );
 }
 
@@ -1577,21 +1578,12 @@ export function DownloadV2ReverseDialog(props) {
               ),
             ],
           ),
-          boolean_toggle({
-            checked: vm$.state.reverse_vlm,
-            label: "看图写分镜",
-            name: "download-reverse-vlm",
-          }),
-          ReverseFrameChoice({
-            frames: vm$.state.reverse_vlm_frames,
-            name: "download-reverse-frames",
-          }),
           View(
             {
               class: "dl-dialog-field-hint",
               attributes: { n: "download-reverse-vlm-hint" },
             },
-            ["默认关闭。勾选后默认看开头、中间、结尾 3 张；选全部会看每个镜头。不勾选则只拆镜头和声音。"],
+            ["参考视频整段理解反推；按 video-analysis skill 输出专业简报。"],
           ),
           View(
             {
@@ -2006,8 +1998,8 @@ function DownloadV2AnalyzeAction(props) {
       class: "dl-page-task-action",
       attributes: {
         type: "button",
-        title: "视频重绘",
-        "aria-label": "视频重绘",
+        title: "视频拆解",
+        "aria-label": "视频拆解",
       },
       onClick(event) {
         if (event && typeof event.stopPropagation === "function") {
@@ -2017,6 +2009,56 @@ function DownloadV2AnalyzeAction(props) {
       },
     },
     [DownloadV2AnalyzeIcon()],
+  );
+}
+
+function DownloadV2CanvasIcon() {
+  return SVG.SVG(
+    {
+      attributes: {
+        width: "18",
+        height: "18",
+        xmlns: "http://www.w3.org/2000/svg",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "2",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true",
+      },
+    },
+    [
+      SVG.Rect({
+        attributes: { width: "18", height: "18", x: "3", y: "3", rx: "2" },
+      }),
+      SVG.Path({ attributes: { d: "M3 9h18" } }),
+      SVG.Path({ attributes: { d: "M9 21V9" } }),
+      SVG.Path({ attributes: { d: "m14 14 3 3 4-5" } }),
+    ],
+  );
+}
+
+function DownloadV2CanvasAction(props) {
+  const { store: vm$, task: task$ } = props;
+  return View(
+    {
+      type: "button",
+      class: "dl-page-task-action",
+      attributes: {
+        type: "button",
+        title: "无限画布",
+        "aria-label": "无限画布",
+        n: "download-task-canvas",
+      },
+      onClick(event) {
+        if (event && typeof event.stopPropagation === "function") {
+          event.stopPropagation();
+        }
+        vm$.methods.openCanvas(task$);
+      },
+    },
+    [DownloadV2CanvasIcon()],
   );
 }
 
@@ -2073,36 +2115,6 @@ function RemakeShotStrip(props) {
   return View({ class: "remake-shots-block" }, [
     View({ class: "remake-form-label" }, ["拉片"]),
     View({ class: "white-model-detail" }, [
-      View(
-        {
-          type: "button",
-          class: computed(vm$.state.remake_shot_mode, (mode) =>
-            mode === "plot"
-              ? "white-model-detail-option"
-              : "white-model-detail-option is-active",
-          ),
-          attributes: { type: "button" },
-          onClick() {
-            vm$.methods.pickRemakeShotMode("scene");
-          },
-        },
-        ["按镜头"],
-      ),
-      View(
-        {
-          type: "button",
-          class: computed(vm$.state.remake_shot_mode, (mode) =>
-            mode === "plot"
-              ? "white-model-detail-option is-active"
-              : "white-model-detail-option",
-          ),
-          attributes: { type: "button" },
-          onClick() {
-            vm$.methods.pickRemakeShotMode("plot");
-          },
-        },
-        ["按情节"],
-      ),
       View(
         {
           type: "button",
@@ -2172,6 +2184,239 @@ function RemakeShotStrip(props) {
         },
       }),
     ]),
+  ]);
+}
+
+function RemakeAssetPrep(props) {
+  const vm$ = props.store;
+  return View({ class: "remake-assets-block" }, [
+    View({ class: "remake-form-label" }, ["资产准备"]),
+    View({ class: "white-model-controls-hint" }, [
+      "先拉片，再点选参考图；反推提示词后可修改，再点生成。",
+    ]),
+    View({ class: "white-model-detail remake-assets-actions" }, [
+      View(
+        {
+          type: "button",
+          class: combine(
+            {
+              busy: vm$.state.remake_shot_busy,
+              phase: vm$.state.remake_shot_phase,
+            },
+            (state) =>
+              state.busy && state.phase === "shots"
+                ? "white-model-detail-option is-busy"
+                : "white-model-detail-option",
+          ),
+          attributes: {
+            type: "button",
+            n: "download-remake-shots",
+            disabled: combine(
+              {
+                shotBusy: vm$.state.remake_shot_busy,
+                cutBusy: vm$.state.remake_cut_busy,
+                assetBusy: vm$.state.remake_asset_busy,
+                busyMap: vm$.state.remake_story_busy_map,
+              },
+              (state) =>
+                state.shotBusy ||
+                state.cutBusy ||
+                state.assetBusy ||
+                Object.keys(state.busyMap || {}).length > 0
+                  ? "disabled"
+                  : undefined,
+            ),
+          },
+          onClick() {
+            vm$.methods.runRemakeShots();
+          },
+        },
+        ["开始拉片"],
+      ),
+      View(
+        {
+          type: "button",
+          class: combine(
+            {
+              busy: vm$.state.remake_asset_busy,
+              phase: vm$.state.remake_asset_phase,
+            },
+            (state) =>
+              state.busy && state.phase === "prompt"
+                ? "white-model-detail-option is-busy"
+                : "white-model-detail-option",
+          ),
+          attributes: {
+            type: "button",
+            n: "download-remake-asset-prompt",
+            disabled: computed(vm$.state.remake_asset_busy, (busy) =>
+              busy ? "disabled" : undefined,
+            ),
+          },
+          onClick() {
+            vm$.methods.runRemakeAssetPrompt();
+          },
+        },
+        ["反推提示词"],
+      ),
+      View(
+        {
+          type: "button",
+          class: combine(
+            {
+              busy: vm$.state.remake_asset_busy,
+              phase: vm$.state.remake_asset_phase,
+            },
+            (state) =>
+              state.busy && state.phase === "generate"
+                ? "white-model-detail-option is-busy"
+                : "white-model-detail-option",
+          ),
+          attributes: {
+            type: "button",
+            n: "download-remake-asset-generate",
+            disabled: computed(vm$.state.remake_asset_busy, (busy) =>
+              busy ? "disabled" : undefined,
+            ),
+          },
+          onClick() {
+            vm$.methods.runRemakeAssetGenerate();
+          },
+        },
+        ["生成"],
+      ),
+    ]),
+    View({ class: "white-model-controls-hint" }, [vm$.state.remake_shot_message]),
+    View({ class: "remake-assets-shots" }, [
+      For({
+        each: vm$.state.remake_shots,
+        key: "id",
+        render(shot) {
+          return View(
+            {
+              type: "button",
+              class: computed(vm$.state.remake_asset_selected_map, (map) =>
+                map && map[String(shot.id || "")]
+                  ? "remake-asset-shot is-selected"
+                  : "remake-asset-shot",
+              ),
+              attributes: {
+                type: "button",
+                title: "点选作为资产参考图",
+                n: `download-remake-asset-shot-${shot.id}`,
+              },
+              onClick() {
+                vm$.methods.toggleRemakeAssetShot(shot.id);
+              },
+            },
+            [
+              Img({
+                class: "remake-asset-shot-image",
+                src: shot.url,
+                alt: shot.caption || "参考图",
+              }),
+              Show({
+                when: computed(
+                  vm$.state.remake_asset_selected_map,
+                  (map) => Boolean(map && map[String(shot.id || "")]),
+                ),
+                ok() {
+                  return View(
+                    {
+                      class: "remake-asset-shot-check",
+                      attributes: { "aria-hidden": "true" },
+                    },
+                    ["✓"],
+                  );
+                },
+              }),
+              View({ class: "remake-asset-shot-caption" }, [shot.caption || ""]),
+            ],
+          );
+        },
+      }),
+    ]),
+    Show({
+      when: computed(
+        vm$.state.remake_shots,
+        (shots) => !(Array.isArray(shots) && shots.length),
+      ),
+      ok() {
+        return View({ class: "white-model-controls-hint" }, [
+          "还没有关键帧，点「开始拉片」后会出现在这里。",
+        ]);
+      },
+    }),
+    View({
+      class: "remake-assets-prompt-slot",
+      onMounted(event) {
+        const root = event.target.get$elm();
+        const area = root.ownerDocument.createElement("textarea");
+        area.className = "remake-assets-prompt";
+        area.rows = 6;
+        area.value = String(vm$.state.remake_asset_prompt.value || "");
+        area.placeholder = "反推后的资产提示词会出现在这里，可直接修改";
+        area.setAttribute("aria-label", "资产提示词");
+        area.setAttribute("n", "download-remake-asset-prompt-text");
+        area.addEventListener("input", () => {
+          vm$.methods.updateRemakeAssetPrompt(area.value);
+        });
+        root.replaceChildren(area);
+        const sync = () => {
+          const next = String(vm$.state.remake_asset_prompt.value || "");
+          if (document.activeElement === area) return;
+          if (area.value !== next) area.value = next;
+        };
+        const timer = setInterval(sync, 400);
+        root.addEventListener(
+          "remove",
+          () => clearInterval(timer),
+          { once: true },
+        );
+      },
+    }),
+    View({ class: "white-model-controls-hint" }, [vm$.state.remake_asset_message]),
+    Show({
+      when: computed(
+        vm$.state.remake_asset_results,
+        (items) => Array.isArray(items) && items.length > 0,
+      ),
+      ok() {
+        return View({ class: "remake-assets-results" }, [
+          For({
+            each: vm$.state.remake_asset_results,
+            key: "path",
+            render(item) {
+              return View(
+                {
+                  type: "button",
+                  class: "remake-asset-result",
+                  attributes: {
+                    type: "button",
+                    title: "预览资产图",
+                    n: "download-remake-asset-result",
+                  },
+                  onClick() {
+                    vm$.methods.openRemakeBoard({
+                      url: item.url,
+                      path: item.path,
+                      caption: "资产图",
+                    });
+                  },
+                },
+                [
+                  Img({
+                    class: "remake-asset-result-image",
+                    src: item.url,
+                    alt: "资产图",
+                  }),
+                ],
+              );
+            },
+          }),
+        ]);
+      },
+    }),
   ]);
 }
 
@@ -2286,8 +2531,8 @@ function RemakeCutStrip(props) {
             View({ class: "remake-cut-title remake-cut-title-clip" }, ["片段"]),
             View({ class: "remake-cut-title remake-cut-title-white" }, ["白模"]),
             View({ class: "remake-cut-title remake-cut-title-prompt" }, ["提示词"]),
-            View({ class: "remake-cut-title remake-cut-title-action" }, ["视频反推"]),
             View({ class: "remake-cut-title remake-cut-title-action" }, ["提示词生成"]),
+            View({ class: "remake-cut-title remake-cut-title-action" }, ["参考视频反推"]),
             View({ class: "remake-cut-title remake-cut-title-action" }, ["复刻"]),
             View({ class: "remake-cut-title remake-cut-title-status" }, ["状态"]),
             View({ class: "remake-cut-title remake-cut-title-result" }, ["复刻视频"]),
@@ -2319,7 +2564,35 @@ function RemakeCutStrip(props) {
                       el.play();
                     },
                   }),
-                  View({ class: "remake-cut-caption" }, [clip.label || ""]),
+                  View({ class: "remake-cut-caption-row" }, [
+                    View({ class: "remake-cut-caption" }, [clip.label || ""]),
+                    View(
+                      {
+                        type: "button",
+                        class: "remake-cut-preview",
+                        attributes: {
+                          type: "button",
+                          title: "预览片段",
+                          n: `download-remake-cut-preview-${clip.id}`,
+                        },
+                        onClick() {
+                          const current = (vm$.state.remake_cuts.value || []).find(
+                            (item) => item.id === clip.id,
+                          );
+                          const url =
+                            (current && current.url) || clip.url || "";
+                          if (!url) return;
+                          vm$.methods.openRemakeBoard({
+                            kind: "video",
+                            url,
+                            path: (current && current.path) || clip.path || "",
+                            caption: (current && current.label) || clip.label || "片段",
+                          });
+                        },
+                      },
+                      ["预览"],
+                    ),
+                  ]),
                 ]),
                 View({ class: "remake-cut-white" }, [
                   Show({
@@ -2343,38 +2616,68 @@ function RemakeCutStrip(props) {
                           playsInline: true,
                           preload: "metadata",
                         }),
-                        View(
-                          {
-                            type: "button",
-                            class: computed(vm$.state.remake_cuts, (clips) => {
-                              const current = Array.isArray(clips)
-                                ? clips.find((item) => item.id === clip.id)
-                                : null;
-                              const on = Boolean(current && current.whiteSelected !== false);
-                              return on
-                                ? "white-model-detail-option is-active"
-                                : "white-model-detail-option";
-                            }),
-                            attributes: {
+                        View({ class: "remake-cut-white-actions" }, [
+                          View(
+                            {
                               type: "button",
-                              title: "点选是否把白模作为参考视频",
-                              n: `download-remake-cut-white-${clip.id}`,
+                              class: computed(vm$.state.remake_cuts, (clips) => {
+                                const current = Array.isArray(clips)
+                                  ? clips.find((item) => item.id === clip.id)
+                                  : null;
+                                const on = Boolean(
+                                  current && current.whiteSelected !== false,
+                                );
+                                return on
+                                  ? "white-model-detail-option is-active"
+                                  : "white-model-detail-option";
+                              }),
+                              attributes: {
+                                type: "button",
+                                title: "点选是否把白模作为参考视频",
+                                n: `download-remake-cut-white-${clip.id}`,
+                              },
+                              onClick() {
+                                vm$.methods.toggleCutWhite(clip.id);
+                              },
                             },
-                            onClick() {
-                              vm$.methods.toggleCutWhite(clip.id);
+                            [
+                              computed(vm$.state.remake_cuts, (clips) => {
+                                const current = Array.isArray(clips)
+                                  ? clips.find((item) => item.id === clip.id)
+                                  : null;
+                                return current && current.whiteSelected !== false
+                                  ? "已选参考"
+                                  : "未选参考";
+                              }),
+                            ],
+                          ),
+                          View(
+                            {
+                              type: "button",
+                              class: "remake-cut-preview",
+                              attributes: {
+                                type: "button",
+                                title: "预览白模",
+                                n: `download-remake-cut-white-preview-${clip.id}`,
+                              },
+                              onClick() {
+                                const current = (
+                                  vm$.state.remake_cuts.value || []
+                                ).find((item) => item.id === clip.id);
+                                if (!current || !current.whiteUrl) return;
+                                vm$.methods.openRemakeBoard({
+                                  kind: "video",
+                                  url: current.whiteUrl,
+                                  path: current.whitePath || "",
+                                  caption: current.label
+                                    ? `${current.label} 白模`
+                                    : "白模视频",
+                                });
+                              },
                             },
-                          },
-                          [
-                            computed(vm$.state.remake_cuts, (clips) => {
-                              const current = Array.isArray(clips)
-                                ? clips.find((item) => item.id === clip.id)
-                                : null;
-                              return current && current.whiteSelected !== false
-                                ? "已选参考"
-                                : "未选参考";
-                            }),
-                          ],
-                        ),
+                            ["预览"],
+                          ),
+                        ]),
                       ]);
                     },
                   }),
@@ -2404,12 +2707,12 @@ function RemakeCutStrip(props) {
                     {
                       type: "button",
                       class: "white-model-detail-option",
-                      attributes: { type: "button" },
+                      attributes: { type: "button", n: `download-remake-cut-prompt-${clip.id}` },
                       onClick() {
-                        vm$.methods.openCutReverse(clip);
+                        vm$.methods.previewCutPrompt(clip);
                       },
                     },
-                    ["视频反推"],
+                    ["提示词生成"],
                   ),
                 ]),
                 View({ class: "remake-cut-action" }, [
@@ -2417,12 +2720,12 @@ function RemakeCutStrip(props) {
                     {
                       type: "button",
                       class: "white-model-detail-option",
-                      attributes: { type: "button", n: `download-remake-cut-prompt-${clip.id}` },
+                      attributes: { type: "button" },
                       onClick() {
-                        vm$.methods.previewCutPrompt(clip);
+                        vm$.methods.openCutReverse(clip);
                       },
                     },
-                    ["提示词生成"],
+                    ["参考视频反推"],
                   ),
                 ]),
                 View({ class: "remake-cut-action" }, [
@@ -2524,408 +2827,392 @@ function RemakeCutStrip(props) {
   ]);
 }
 
-function RemakeVendorBar(props) {
+function RemakeModelSummaryRow(props) {
   const vm$ = props.store;
-  return View({ class: "remake-story-vendor" }, [
-    View({ class: "remake-form-label" }, ["厂商 / 视频模型"]),
-    View({ class: "remake-vendor" }, [
-      View({ class: "remake-vendor-name" }, ["ming"]),
-            View({ class: "white-model-detail" }, [
-              RemakeChoice({
-                current: vm$.state.remake_reference,
-                value: "mu-video",
-                label: "MU Video",
-                equals(value) {
-                  const model = value && value.model;
-            return (
-              !model ||
-              (model !== "hailuo" &&
-                model !== "hailuo-2-3" &&
-                model !== "buming-h3" &&
-                model !== "wan-3-0")
-            );
-                },
-                onPick: vm$.methods.pickRemakeModel,
-              }),
-              RemakeChoice({
-                current: vm$.state.remake_reference,
-                value: "hailuo-2-3",
-                label: "Hailuo 2.3",
-                equals(value) {
-                  return Boolean(value && value.model === "hailuo-2-3");
-                },
-                onPick: vm$.methods.pickRemakeModel,
-              }),
-        RemakeChoice({
-          current: vm$.state.remake_reference,
-          value: "buming-h3",
-          label: "Hailuo H3",
-          equals(value) {
-            return Boolean(value && value.model === "buming-h3");
-          },
-          onPick: vm$.methods.pickRemakeModel,
-        }),
-        RemakeChoice({
-          current: vm$.state.remake_reference,
-          value: "wan-3-0",
-          label: "Wan 3.0",
-          equals(value) {
-            return Boolean(value && value.model === "wan-3-0");
-          },
-          onPick: vm$.methods.pickRemakeModel,
-        }),
-      ]),
-    ]),
-    View({ class: "remake-vendor" }, [
-      View({ class: "remake-vendor-name" }, ["RunningHub"]),
-      View({ class: "white-model-detail" }, [
-              RemakeChoice({
-                current: vm$.state.remake_reference,
-                value: "hailuo",
-                label: "Hailuo H3",
-                equals(value) {
-                  return Boolean(value && value.model === "hailuo");
-                },
-                onPick: vm$.methods.pickRemakeModel,
-              }),
-      ]),
-            ]),
-    View({ class: "remake-story-model-rows" }, [
-      View({ class: "remake-story-model-row" }, [
-        View({ class: "remake-story-model-row-label" }, ["推理模型"]),
-        View({ class: "white-model-detail remake-prompt-llm-pick" }, [
-          View(
-            {
-              type: "button",
-              class: computed(vm$.state.remake_prompt_llm, (model) =>
-                model === "nemotron"
-                  ? "white-model-detail-option is-active"
-                  : "white-model-detail-option",
-              ),
-              attributes: {
-                type: "button",
-                n: "download-remake-prompt-llm-nemotron",
-              },
-              onClick() {
-                vm$.methods.pickRemakePromptLlm("nemotron");
-              },
-            },
-            ["Nemotron"],
-          ),
-          View(
-            {
-              type: "button",
-              class: computed(vm$.state.remake_prompt_llm, (model) =>
-                model === "deepseek"
-                  ? "white-model-detail-option is-active"
-                  : "white-model-detail-option",
-              ),
-              attributes: {
-                type: "button",
-                n: "download-remake-prompt-llm-deepseek",
-              },
-              onClick() {
-                vm$.methods.pickRemakePromptLlm("deepseek");
-              },
-            },
-            ["DeepSeek"],
-          ),
-          View(
-            {
-              type: "button",
-              class: computed(vm$.state.remake_prompt_llm, (model) =>
-                model === "gt-5.5"
-                  ? "white-model-detail-option is-active"
-                  : "white-model-detail-option",
-              ),
-              attributes: {
-                type: "button",
-                n: "download-remake-prompt-llm-gt55",
-              },
-              onClick() {
-                vm$.methods.pickRemakePromptLlm("gt-5.5");
-              },
-            },
-            ["GT-5.5"],
-          ),
-        ]),
-      ]),
-      View({ class: "remake-story-model-row" }, [
-        View({ class: "remake-story-model-row-label" }, ["生图模型"]),
-        View({ class: "white-model-detail remake-story-model-pick" }, [
-          View(
-            {
-              type: "button",
-              class: computed(vm$.state.remake_story_model, (model) =>
-                model === "mj-img"
-                  ? "white-model-detail-option is-active"
-                  : "white-model-detail-option",
-              ),
-              attributes: { type: "button", n: "download-remake-story-model-mj" },
-              onClick() {
-                vm$.methods.pickRemakeStoryModel("mj-img");
-              },
-            },
-            ["MJ"],
-          ),
-          View(
-            {
-              type: "button",
-              class: computed(vm$.state.remake_story_model, (model) =>
-                model === "mu-image"
-                  ? "white-model-detail-option is-active"
-                  : "white-model-detail-option",
-              ),
-              attributes: { type: "button", n: "download-remake-story-model-mu" },
-              onClick() {
-                vm$.methods.pickRemakeStoryModel("mu-image");
-              },
-            },
-            ["MU 生图"],
-          ),
-          View(
-            {
-              type: "button",
-              class: computed(vm$.state.remake_story_model, (model) =>
-                !model || model === "gt-image" || model === "gt-image-2"
-                  ? "white-model-detail-option is-active"
-                  : "white-model-detail-option",
-              ),
-              attributes: {
-                type: "button",
-                n: "download-remake-story-model-gt-image",
-              },
-              onClick() {
-                vm$.methods.pickRemakeStoryModel("gt-image");
-              },
-            },
-            ["GT Image 2"],
-          ),
-          View(
-            {
-              type: "button",
-              class: computed(vm$.state.remake_story_model, (model) =>
-                model === "seedream"
-                  ? "white-model-detail-option is-active"
-                  : "white-model-detail-option",
-              ),
-              attributes: {
-                type: "button",
-                n: "download-remake-story-model-seedream",
-              },
-              onClick() {
-                vm$.methods.pickRemakeStoryModel("seedream");
-              },
-            },
-            ["Seedream 5.0"],
-          ),
-        ]),
-      ]),
-    ]),
-            View({ class: "remake-form-label" }, ["参考视频"]),
-            View({ class: "white-model-detail" }, [
-              RemakeChoice({
-                current: vm$.state.remake_reference,
-                value: "source",
-                label: "原始视频",
-                locked(value) {
-                  const model = value && value.model;
-                  return !model || model === "mu-video" || model === "hailuo-2-3";
-                },
-                onPick: vm$.methods.pickRemakeReference,
-              }),
-              RemakeChoice({
-                current: vm$.state.remake_reference,
-                value: "white",
-                label: "白模视频",
-                locked(value) {
-                  const model = value && value.model;
-                  if (!model || model === "mu-video" || model === "hailuo-2-3") return true;
-                  return !(value && value.whiteReady);
-                },
-                onPick: vm$.methods.pickRemakeReference,
-              }),
-            ]),
-            View({ class: "white-model-controls-hint" }, [
-              computed(vm$.state.remake_reference, (value) => {
-                const selected = value && typeof value === "object" ? value : {};
-        if (selected.model === "wan-3-0") {
-          return "分镜视频可勾选结果图（最多 10 张）。Wan 3.0 约 5 秒、720p；一张图作首帧，多张图走参考生。整段复刻也可以带参考视频。";
-        }
-        if (selected.model === "buming-h3") {
-          return "分镜视频可勾选结果图与参考图（多张）。不鸣 Hailuo H3 约 5 秒，也可配合上方参考视频。";
-        }
-                if (selected.model === "hailuo-2-3") {
-          return "分镜视频可勾选结果图与参考图；Hailuo 2.3 仅支持 1 张图，约 6 秒。";
-                }
-                if (selected.model !== "hailuo") {
-          return "分镜视频可勾选结果图与参考图（多张）；MU Video 约 5 秒，参考模式最多 4 张。";
-        }
-        return "分镜视频可勾选结果图作首帧。RunningHub Hailuo H3 约 5 秒。";
-      }),
-    ]),
+  const { kind, label, summary } = props;
+  const picker_kinds = props.pickerKinds || ["video", "llm", "image"];
+  return View({ class: "remake-story-model-row remake-model-summary-row" }, [
+    View({ class: "remake-story-model-row-label" }, [label]),
+    View(
+      {
+        type: "button",
+        class: "remake-model-summary-card remake-model-summary-button",
+        attributes: {
+          type: "button",
+          title: "点击更换模型",
+          n: `download-remake-model-pick-${kind || "all"}`,
+        },
+        onClick() {
+          vm$.methods.openRemakeModelPicker(picker_kinds);
+        },
+      },
+      [View({ class: "remake-model-summary-text" }, [summary])],
+    ),
   ]);
 }
 
-function RemakeRefsBlock(props) {
+function RemakeVendorBar(props) {
   const vm$ = props.store;
-  return (
-    View({ class: "remake-story-refs-block" }, [
-      View({ class: "remake-story-refs-head" }, [
-        View({ class: "remake-form-label" }, ["替换图"]),
-        View({ class: "remake-story-refs-tools" }, [
-          View(
+  const models_only = Boolean(props.modelsOnly);
+  // 与视频拆解页一致：视频 / 推理 / 生图三类都可切换。
+  const picker_kinds = ["video", "llm", "image"];
+  const rows = [
+    RemakeModelSummaryRow({
+      store: vm$,
+      kind: "video",
+      label: "视频模型",
+      summary: vm$.state.remake_video_model_summary,
+      pickerKinds: picker_kinds,
+    }),
+    RemakeModelSummaryRow({
+      store: vm$,
+      kind: "llm",
+      label: "推理模型",
+      summary: vm$.state.remake_llm_model_summary,
+      pickerKinds: picker_kinds,
+    }),
+    RemakeModelSummaryRow({
+      store: vm$,
+      kind: "image",
+      label: "生图模型",
+      summary: vm$.state.remake_image_model_summary,
+      pickerKinds: picker_kinds,
+    }),
+  ];
+  const children = [
+    View({ class: "remake-form-label remake-model-select-head" }, [
+      View({ class: "remake-model-select-title" }, ["模型选择"]),
+    ]),
+    View({ class: "remake-story-model-rows" }, rows),
+  ];
+  if (!models_only) {
+    children.push(
+      View({ class: "remake-form-label" }, ["参考视频"]),
+      View({ class: "white-model-detail" }, [
+        RemakeChoice({
+          current: vm$.state.remake_reference,
+          value: "source",
+          label: "原始视频",
+          locked(value) {
+            const model = value && value.model;
+            return !model || model === "mu-video" || model === "hailuo-2-3";
+          },
+          onPick: vm$.methods.pickRemakeReference,
+        }),
+        RemakeChoice({
+          current: vm$.state.remake_reference,
+          value: "white",
+          label: "白模视频",
+          locked(value) {
+            const model = value && value.model;
+            if (!model || model === "mu-video" || model === "hailuo-2-3") return true;
+            return !(value && value.whiteReady);
+          },
+          onPick: vm$.methods.pickRemakeReference,
+        }),
+      ]),
+      View({ class: "white-model-controls-hint" }, [
+        computed(vm$.state.remake_reference, (value) => {
+          const selected = value && typeof value === "object" ? value : {};
+          if (selected.model === "wan-3-0") {
+            return "分镜视频可勾选结果图（最多 10 张）。Wan 3.0 约 5 秒、720p；一张图作首帧，多张图走参考生。整段复刻也可以带参考视频。";
+          }
+          if (selected.model === "buming-h3") {
+            return "分镜视频可勾选结果图与参考图（多张）。皮皮虾AI Hailuo H3 约 5 秒，也可配合上方参考视频。";
+          }
+          if (selected.model === "hailuo-2-3") {
+            return "分镜视频可勾选结果图与参考图；Hailuo 2.3 仅支持 1 张图，约 6 秒。";
+          }
+          if (selected.model !== "hailuo") {
+            return "分镜视频可勾选结果图与参考图（多张）；MU Video 约 5 秒，参考模式最多 4 张。";
+          }
+          return "分镜视频可勾选结果图作首帧。RunningHub Hailuo H3 约 5 秒。";
+        }),
+      ]),
+    );
+  }
+  return View({ class: "remake-story-vendor" }, children);
+}
+
+const REMAKE_REF_KIND_ROWS = [
+  { id: "person", label: "人物" },
+  { id: "scene", label: "场景" },
+  { id: "prop", label: "道具" },
+];
+
+function remake_ref_kind_of(item) {
+  const kind = String((item && item.kind) || "").trim().toLowerCase();
+  if (kind === "scene" || kind === "prop") return kind;
+  return "person";
+}
+
+function RemakeRefSlot(props) {
+  const { store: vm$, kind, label, index } = props;
+  const item_ = computed(vm$.state.remake_story_refs, (items) => {
+    const list = (Array.isArray(items) ? items : []).filter(
+      (row) => remake_ref_kind_of(row) === kind,
+    );
+    return list[index] || null;
+  });
+  return View(
+    {
+      class: "remake-story-ref-card remake-story-ref-slot",
+      attributes: { n: `download-remake-story-ref-${kind}-${index + 1}` },
+    },
+    [
+      Show({
+        when: computed(item_, (item) => Boolean(item && item.url)),
+        ok() {
+          return View({ class: "remake-story-ref-slot-filled" }, [
+            View(
+              {
+                type: "button",
+                class: computed(item_, (current) =>
+                  current && current.selected !== false
+                    ? "remake-story-ref-frame is-selected"
+                    : "remake-story-ref-frame",
+                ),
+                attributes: {
+                  type: "button",
+                  title: "点选是否用作生图参考图",
+                  n: `download-remake-story-ref-toggle-${kind}-${index + 1}`,
+                },
+                onClick() {
+                  const current = item_.value;
+                  if (current && current.id) {
+                    vm$.methods.toggleRemakeStoryRef(current.id);
+                  }
+                },
+              },
+              [
+                Img({
+                  class: "remake-story-ref-image",
+                  src: computed(item_, (current) => (current && current.url) || ""),
+                  alt: `${label}替换图`,
+                }),
+                Show({
+                  when: computed(
+                    item_,
+                    (current) => Boolean(current) && current.selected !== false,
+                  ),
+                  ok() {
+                    return View(
+                      {
+                        class: "remake-story-ref-check",
+                        attributes: { "aria-hidden": "true" },
+                      },
+                      ["✓"],
+                    );
+                  },
+                }),
+              ],
+            ),
+            View({ class: "remake-story-ref-card-actions" }, [
+              View({ class: "remake-story-ref-caption" }, [
+                computed(item_, (current) => {
+                  if (!current) return "";
+                  const list = Array.isArray(vm$.state.remake_story_refs.value)
+                    ? vm$.state.remake_story_refs.value
+                    : [];
+                  let order = 0;
+                  for (const row of list) {
+                    if (!row || row.selected === false) continue;
+                    order += 1;
+                    if (row.id === current.id) return `@参考${order}`;
+                  }
+                  return "未选用";
+                }),
+              ]),
+              View(
+                {
+                  type: "button",
+                  class: "remake-story-ref-caption",
+                  attributes: {
+                    type: "button",
+                    title: "预览",
+                    n: `download-remake-story-ref-preview-${kind}-${index + 1}`,
+                  },
+                  onClick() {
+                    const current = item_.value;
+                    if (!current) return;
+                    vm$.methods.openRemakeBoard({
+                      url: current.url,
+                      path: current.path,
+                      caption: `${label}替换图`,
+                    });
+                  },
+                },
+                ["预览"],
+              ),
+              View(
+                {
+                  type: "button",
+                  class: "remake-story-ref-caption remake-story-ref-remove",
+                  attributes: {
+                    type: "button",
+                    title: "删除这张参考图",
+                    n: `download-remake-story-ref-remove-${kind}-${index + 1}`,
+                  },
+                  onClick() {
+                    const current = item_.value;
+                    if (current && current.id) {
+                      vm$.methods.removeRemakeStoryRef(current.id);
+                    }
+                  },
+                },
+                ["删除"],
+              ),
+            ]),
+          ]);
+        },
+        else() {
+          return View(
             {
               type: "button",
-              class: "white-model-detail-option remake-story-refs-upload",
+              class: "remake-story-ref-frame remake-story-ref-empty",
               attributes: {
                 type: "button",
-                n: "download-remake-story-refs-upload",
-                disabled: computed(vm$.state.remake_story_refs, (items) =>
-                  Array.isArray(items) && items.length >= 5 ? "disabled" : undefined,
-                ),
+                title: `上传${label}图`,
+                n: `download-remake-story-ref-upload-${kind}-${index + 1}`,
               },
               onClick() {
                 const input = document.createElement("input");
                 input.type = "file";
                 input.accept = "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp";
-                input.multiple = true;
                 input.addEventListener("change", () => {
-                  vm$.methods.uploadRemakeStoryRefs(input.files);
+                  vm$.methods.uploadRemakeStoryRefs(input.files, kind);
                 });
                 input.click();
               },
             },
             [
-              computed(vm$.state.remake_story_refs, (items) => {
-                const count = Array.isArray(items) ? items.length : 0;
-                return count >= 5 ? "已满 5 张" : `上传替换图（${count}/5）`;
-              }),
+              View({ class: "remake-story-ref-empty-plus" }, ["+"]),
+              View({ class: "remake-story-ref-empty-label" }, [`上传${label}`]),
+            ],
+          );
+        },
+      }),
+    ],
+  );
+}
+
+function RemakeRefKindRow(props) {
+  const { store: vm$, kind, label } = props;
+  const count_ = computed(vm$.state.remake_story_refs, (items) =>
+    (Array.isArray(items) ? items : []).filter((row) => remake_ref_kind_of(row) === kind)
+      .length,
+  );
+  return View(
+    {
+      class: "remake-story-ref-kind-row",
+      attributes: { n: `download-remake-story-ref-kind-${kind}` },
+    },
+    [
+      View({ class: "remake-story-ref-kind-head" }, [
+        View({ class: "remake-story-ref-kind-label" }, [label]),
+        View({ class: "remake-story-ref-kind-count" }, [
+          computed(count_, (count) => `${count}/1`),
+        ]),
+        View(
+          {
+            type: "button",
+            class: "white-model-detail-option remake-story-refs-upload",
+            attributes: {
+              type: "button",
+              n: `download-remake-story-refs-upload-${kind}`,
+              disabled: computed(count_, (count) =>
+                count >= 1 ? "disabled" : undefined,
+              ),
+            },
+            onClick() {
+              if (count_.value >= 1) return;
+              const input = document.createElement("input");
+              input.type = "file";
+              input.accept = "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp";
+              input.addEventListener("change", () => {
+                vm$.methods.uploadRemakeStoryRefs(input.files, kind);
+              });
+              input.click();
+            },
+          },
+          [
+            computed(count_, (count) =>
+              count >= 1 ? `${label}已满` : `上传${label}`,
+            ),
+          ],
+        ),
+      ]),
+      View({ class: "remake-story-refs" }, [
+        RemakeRefSlot({ store: vm$, kind, label, index: 0 }),
+      ]),
+    ],
+  );
+}
+
+function RemakeRefsBlock(props) {
+  const vm$ = props.store;
+  return View({ class: "remake-story-refs-block" }, [
+    View({ class: "remake-story-refs-head" }, [
+      View({ class: "remake-form-label" }, ["替换图"]),
+    ]),
+    View({ class: "white-model-controls-hint" }, [
+      "人物、场景、道具各可上传 1 张。点预览框上传或点选绿勾；片段复刻用勾选图，生图用替换图加关键帧，视频用本行结果图和替换图。",
+    ]),
+    View(
+      { class: "remake-story-ref-kinds" },
+      REMAKE_REF_KIND_ROWS.map((row) =>
+        RemakeRefKindRow({ store: vm$, kind: row.id, label: row.label }),
+      ),
+    ),
+  ]);
+}
+
+function RemakeReverseBlock(props) {
+  const vm$ = props.store;
+  return View({ class: "remake-prompt" }, [
+    View({ class: "remake-form-label" }, ["参考视频反推"]),
+    View(
+      {
+        class: "remake-reverse-toolbar",
+        attributes: { n: "analyze-reverse-toolbar" },
+      },
+      [
+        View({ class: "remake-reverse-toolbar-actions" }, [
+          Button(
+            {
+              store: vm$.ui.btn_remake_prompt$,
+              attributes: { n: "download-remake-prompt" },
+            },
+            [
+              computed(vm$.state.remake_reverse_label, (label) =>
+                label || "参考视频反推",
+              ),
             ],
           ),
+          Button(
+            {
+              store: vm$.ui.btn_remake_reverse_report$,
+              attributes: { n: "download-remake-reverse-report" },
+            },
+            ["反推结果"],
+          ),
         ]),
-      ]),
-      View({ class: "white-model-controls-hint" }, [
-        "上传的替换图可点选绿框对勾。片段复刻使用勾选的替换图、切割片段和这一段的白模。生图仍用替换图加关键帧；生成视频只用本行勾选的结果图和替换图。",
-            ]),
-            Show({
-        when: computed(vm$.state.remake_story_refs, (items) =>
-          Array.isArray(items) && items.length > 0,
-              ),
-              ok() {
-          return View({ class: "remake-story-refs" }, [
-            For({
-              each: vm$.state.remake_story_refs,
-              key: "rowKey",
-              render(item) {
-                return View({ class: "remake-story-ref-card" }, [
-                  View(
-                    {
-                      type: "button",
-                      class: computed(vm$.state.remake_story_refs, (items) => {
-                        const current = Array.isArray(items)
-                          ? items.find((row) => row.id === item.id)
-                          : null;
-                        const on = current ? current.selected !== false : true;
-                        return on
-                          ? "remake-story-ref-frame is-selected"
-                          : "remake-story-ref-frame";
-                      }),
-                      attributes: {
-                        type: "button",
-                        title: "点选是否用作生图参考图",
-                        n: "download-remake-story-ref-toggle",
-                      },
-                      onClick() {
-                        vm$.methods.toggleRemakeStoryRef(item.id);
-                      },
-                    },
-                    [
-                      Img({
-                        class: "remake-story-ref-image",
-                        src: item.url,
-                        alt: "生图参考图",
-                      }),
-                      Show({
-                        when: computed(vm$.state.remake_story_refs, (items) => {
-                          const current = Array.isArray(items)
-                            ? items.find((row) => row.id === item.id)
-                            : null;
-                          return current ? current.selected !== false : true;
-                        }),
-                        ok() {
-                          return View(
-                            {
-                              class: "remake-story-ref-check",
-                              attributes: { "aria-hidden": "true" },
-                            },
-                      ["✓"],
-                        );
-                      },
-                    }),
-                  ],
-                ),
-                View({ class: "remake-story-ref-card-actions" }, [
-                  View({ class: "remake-story-ref-caption" }, [
-                    computed(vm$.state.remake_story_refs, (items) => {
-                      const list = Array.isArray(items) ? items : [];
-                      let order = 0;
-                      for (const row of list) {
-                        if (!row || row.selected === false) continue;
-                        order += 1;
-                        if (row.id === item.id) return `@参考${order}`;
-                      }
-                      return "未选用";
-                    }),
-                  ]),
-                  View(
-                    {
-                      type: "button",
-                      class: "remake-story-ref-caption",
-                      attributes: {
-                        type: "button",
-                        title: "放大查看",
-                        n: "download-remake-story-ref-preview",
-                      },
-                        onClick() {
-                          vm$.methods.openRemakeBoard({
-                            url: item.url,
-                            path: item.path,
-                            caption: "生图参考图",
-                          });
-                        },
-                      },
-                      ["放大"],
-                    ),
-                    View(
-                      {
-                        type: "button",
-                        class: "remake-story-ref-caption remake-story-ref-remove",
-                        attributes: {
-                          type: "button",
-                          title: "删除这张参考图",
-                          n: "download-remake-story-ref-remove",
-                        },
-                        onClick() {
-                          vm$.methods.removeRemakeStoryRef(item.id);
-                        },
-                      },
-                      ["删除"],
-                    ),
-                  ]),
-                ]);
-              },
-            }),
-                ]);
-              },
-            }),
-          ])
-  );
+      ],
+    ),
+    View(
+      {
+        class: "dl-dialog-field-hint",
+        attributes: { n: "analyze-reverse-vlm-hint" },
+      },
+      ["用当前推理模型看整段参考视频，按 video-analysis skill 写专业反推；结果点「反推结果」查看。"],
+    ),
+  ]);
 }
 
 function RemakeStoryboardList(props) {
   const vm$ = props.store;
-  return View({ class: "remake-story-list-block" }, [
+  const show_reverse = props.showReverse === true;
+  const block_children = [
     View({ class: "remake-story-list-head" }, [
       View({ class: "remake-form-label" }, ["分镜图 / 分镜视频"]),
       View({ class: "remake-story-list-tools" }, [
@@ -2999,9 +3286,16 @@ function RemakeStoryboardList(props) {
         ),
       ]),
     ]),
+  ];
+  if (show_reverse) {
+    block_children.push(RemakeReverseBlock({ store: vm$ }));
+  }
+  block_children.push(
     View({ class: "white-model-controls-hint" }, [
-      "可先视频反推；分镜列表请自行拉片或按镜操作。生图/视频参考可上传、点选关键帧或结果图（绿勾）。",
+      "可先参考视频反推；分镜列表请自行拉片或按镜操作。生图/视频参考可上传、点选关键帧或结果图（绿勾）。",
     ]),
+  );
+  block_children.push(
     Show({
       when: computed(vm$.state.remake_story_rows, (rows) =>
         Array.isArray(rows) && rows.length > 0,
@@ -3079,7 +3373,7 @@ function RemakeStoryboardList(props) {
                         class: "remake-story-ref-caption",
                         attributes: {
                           type: "button",
-                          title: "放大查看关键帧",
+                          title: "预览关键帧",
                           n: "download-remake-story-frame-preview",
                         },
                         onClick() {
@@ -3093,7 +3387,7 @@ function RemakeStoryboardList(props) {
                       [
                         `第 ${row.id} 镜`,
                         row.caption ? ` · ${row.caption}` : "",
-                        " · 放大",
+                        " · 预览",
                       ],
                     ),
                   ]),
@@ -3105,14 +3399,19 @@ function RemakeStoryboardList(props) {
                     const area = root.ownerDocument.createElement("textarea");
                     area.className = "remake-story-prompt";
                     area.rows = 4;
-                    area.value = String(row.prompt || "");
+                    // 挂载时读最新缓存，避免 For 闭包里的旧 row.prompt。
+                    area.value = String(
+                      vm$.methods.storyPromptCached(row.id) || row.prompt || "",
+                    );
                     area.placeholder =
-                      "点「写提示词」全方位分析画面，生成 Midjourney 8.2 提示词";
+                      "点「写提示词」全方位分析画面，生成中文生图提示词";
                     area.setAttribute("aria-label", `分镜 ${row.id} 生图提示词`);
+                    area.setAttribute("data-story-prompt", row.id);
                     area.addEventListener("input", () => {
                       vm$.methods.updateRemakeStoryPrompt(row.id, area.value);
                     });
                     root.replaceChildren(area);
+                    vm$.methods.scheduleStoryBoxFill();
                   },
                 }),
                 Show({
@@ -3345,14 +3644,18 @@ function RemakeStoryboardList(props) {
                     const area = root.ownerDocument.createElement("textarea");
                     area.className = "remake-story-prompt remake-story-script-area";
                     area.rows = 4;
-                    area.value = String(row.script || "");
+                    area.value = String(
+                      vm$.methods.storyScriptCached(row.id) || row.script || "",
+                    );
                     area.placeholder =
                       "点「生成脚本」根据本镜画面和视频情节生成；可手改";
                     area.setAttribute("aria-label", `分镜 ${row.id} 分镜脚本`);
+                    area.setAttribute("data-story-script", row.id);
                     area.addEventListener("input", () => {
                       vm$.methods.updateRemakeStoryScript(row.id, area.value);
                     });
                     root.replaceChildren(area);
+                    vm$.methods.scheduleStoryBoxFill();
                   },
                 }),
                 View({ class: "remake-story-video-actions" }, [
@@ -3396,12 +3699,22 @@ function RemakeStoryboardList(props) {
                   ),
                 ]),
                 View({ class: "remake-story-status" }, [
-                  computed(vm$.state.remake_story_rows, (rows) => {
-                    const current = Array.isArray(rows)
-                      ? rows.find((item) => item.id === row.id)
-                      : null;
-                    return (current && current.status) || "—";
-                  }),
+                  combine(
+                    {
+                      map: vm$.state.remake_story_status_map,
+                      rows: vm$.state.remake_story_rows,
+                    },
+                    (state) => {
+                      const mapped = String(
+                        (state.map && state.map[row.id]) || "",
+                      ).trim();
+                      if (mapped) return mapped;
+                      const current = Array.isArray(state.rows)
+                        ? state.rows.find((item) => item.id === row.id)
+                        : null;
+                      return (current && current.status) || "—";
+                    },
+                  ),
                 ]),
                 Show({
                   when: computed(vm$.state.remake_story_rows, (rows) => {
@@ -3464,7 +3777,8 @@ function RemakeStoryboardList(props) {
         ]);
       },
     }),
-  ]);
+  );
+  return View({ class: "remake-story-list-block" }, block_children);
 }
 
 function RemakeBoardLightbox(props) {
@@ -3754,25 +4068,106 @@ function RemakeBoardLightbox(props) {
   });
 }
 
+export function DownloadV2CanvasPanel(props) {
+  const vm$ = props.store;
+  const add_types = [
+    { type: "reverse", label: "反推" },
+    { type: "script", label: "剧本" },
+    { type: "frame", label: "关键帧" },
+    { type: "image", label: "生图" },
+    { type: "videoGen", label: "生视频" },
+    { type: "note", label: "备注" },
+  ];
+  return View(
+    {
+      class: ["dl-page-canvas-panel", props.class].filter(Boolean).join(" "),
+      attributes: { n: props.name || "download-canvas-panel" },
+    },
+    [
+      View({ class: "dl-page-canvas-topbar" }, [
+        View({ class: "dl-page-canvas-heading" }, [
+          View({ as: "h1", class: "dl-page-remake-title dm-font-display" }, [
+            "无限画布",
+          ]),
+          Show({
+            when: computed(vm$.state.remake_title, (title) =>
+              Boolean(String(title || "").trim()),
+            ),
+            ok() {
+              return View({ class: "dl-page-remake-subtitle" }, [
+                vm$.state.remake_title,
+              ]);
+            },
+          }),
+          View({ class: "dl-page-remake-description" }, [
+            "工作流画布：节点内运行，端口连线传递参考。模型用下方已配置项。",
+          ]),
+        ]),
+        View({ class: "dl-page-canvas-topbar-models" }, [
+          RemakeVendorBar({ store: vm$, modelsOnly: true }),
+        ]),
+      ]),
+      View({ class: "dl-page-canvas-toolbar" }, [
+        View({ class: "dl-page-canvas-add-label" }, ["添加节点"]),
+        View({ class: "white-model-detail dl-page-canvas-actions" }, [
+          ...add_types.map((item) =>
+            View(
+              {
+                type: "button",
+                class: "white-model-detail-option",
+                attributes: {
+                  type: "button",
+                  n: `download-canvas-add-${item.type}`,
+                },
+                onClick() {
+                  vm$.methods.addCanvasNode(item.type);
+                },
+              },
+              [item.label],
+            ),
+          ),
+        ]),
+        View({ class: "white-model-controls-hint" }, [
+          vm$.state.canvas_message,
+        ]),
+      ]),
+      View({
+        class: "dl-page-canvas-stage vf-canvas-stage",
+        attributes: { n: "download-canvas-stage" },
+        onMounted(event) {
+          vm$.methods.mountCanvasStage(event.target.get$elm());
+        },
+        onUnmounted() {
+          vm$.methods.unmountCanvasStage();
+        },
+      }),
+      RemakeBoardLightbox({ store: vm$ }),
+    ],
+  );
+}
+
 export function DownloadV2RemakePanel(props) {
   const vm$ = props.store;
   const show_cuts = props.showCuts !== false;
   const show_reverse = props.showReverse !== false;
   const show_storyboard = props.showStoryboard !== false;
+  // 拉片可独立于分镜表：默认跟 showStoryboard，也可单独打开。
+  const show_shots =
+    props.showShots !== undefined ? Boolean(props.showShots) : show_storyboard;
   const form_children = [];
-  if (show_storyboard) form_children.push(RemakeShotStrip({ store: vm$ }));
-  form_children.push(RemakeVendorBar({ store: vm$ }));
+  // 复刻页有资产准备时，拉片入口并进资产准备，避免两套关键帧列表。
+  if (show_shots && !show_cuts) {
+    form_children.push(RemakeShotStrip({ store: vm$ }));
+  }
+  form_children.push(
+    RemakeVendorBar({ store: vm$, showStoryboard: show_storyboard }),
+  );
   form_children.push(RemakeRefsBlock({ store: vm$ }));
-  if (show_cuts) form_children.push(RemakeCutStrip({ store: vm$ }));
-  if (show_reverse) {
+  if (show_cuts) {
     form_children.push(
-      View({ class: "remake-prompt" }, [
-        View({ class: "remake-form-label" }, ["视频反推"]),
-        View({ class: "remake-prompt-text" }, [
-          computed(vm$.state.remake_prompt, (text) =>
-            String(text || "").trim() ? text : "反推预览会显示在这里。",
-          ),
-        ]),
+      View({ class: "remake-cuts-assets-row" }, [
+        RemakeAssetPrep({ store: vm$ }),
+        RemakeCutStrip({ store: vm$ }),
       ]),
     );
   }
@@ -3792,32 +4187,12 @@ export function DownloadV2RemakePanel(props) {
     }),
     View({ class: "remake-form" }, form_children),
   ];
-  if (show_reverse) {
-    body_children.push(
-      View({ class: "dl-page-transcript-actions" }, [
-        Button(
-          {
-            store: vm$.ui.btn_remake_prompt$,
-            attributes: { n: "download-remake-prompt" },
-          },
-          [
-            computed(vm$.state.remake_reverse_label, (label) =>
-              label || "视频反推",
-            ),
-          ],
-        ),
-        Button(
-          {
-            store: vm$.ui.btn_remake_reverse_report$,
-            attributes: { n: "download-remake-reverse-report" },
-          },
-          ["反推结果"],
-        ),
-      ]),
-    );
-  }
   if (show_storyboard) {
-    body_children.push(RemakeStoryboardList({ store: vm$ }));
+    body_children.push(
+      RemakeStoryboardList({ store: vm$, showReverse: show_reverse }),
+    );
+  } else if (show_reverse) {
+    body_children.push(RemakeReverseBlock({ store: vm$ }));
   }
   return View(
     {
@@ -3877,6 +4252,135 @@ export function DownloadV2RemakeDialog(props) {
       attributes: { n: "download-remake-dialog" },
     },
     () => [DownloadV2RemakePanel({ store: vm$ })],
+  );
+}
+
+export function DownloadV2RemakeModelPickerDialog(props) {
+  const vm$ = props.store;
+  return Dialog(
+    {
+      store: vm$.ui.remakeModelPickerDialog$,
+      class: "dl-page-remake-model-picker-dialog",
+      attributes: { n: "download-remake-model-picker-dialog" },
+    },
+    () => [
+      DownloadV2DialogHeading({
+        title: vm$.state.remake_model_picker_title,
+        description: "按模型类型与厂商选择；可连选多种，关闭弹框后生效展示。",
+      }),
+      DialogBody(
+        {
+          class: "remake-model-picker-body",
+          attributes: { n: "download-remake-model-picker-body" },
+        },
+        [
+          View(
+            { class: "remake-model-picker-sections" },
+            [
+              For({
+                each: vm$.state.remake_model_picker_sections,
+                key: "kind",
+                render(section) {
+                  const vendors = Array.isArray(section.vendors)
+                    ? section.vendors
+                    : [];
+                  return View(
+                    {
+                      class: "remake-model-picker-section",
+                      attributes: {
+                        n: `download-remake-model-section-${section.kind}`,
+                      },
+                    },
+                    [
+                      View({ class: "remake-model-picker-section-title" }, [
+                        String(section.label || ""),
+                      ]),
+                      View(
+                        { class: "remake-model-picker-vendors" },
+                        [
+                          For({
+                            each: vendors,
+                            key: "vendorKey",
+                            render(group) {
+                              const models = Array.isArray(group.models)
+                                ? group.models
+                                : [];
+                              return View(
+                                {
+                                  class: "remake-model-picker-vendor",
+                                  attributes: {
+                                    n: `download-remake-model-vendor-${section.kind}-${group.vendor}`,
+                                  },
+                                },
+                                [
+                                  View(
+                                    { class: "remake-model-picker-vendor-name" },
+                                    [String(group.vendor || "")],
+                                  ),
+                                  View(
+                                    {
+                                      class:
+                                        "white-model-detail remake-model-picker-list",
+                                    },
+                                    [
+                                      For({
+                                        each: models,
+                                        key: "id",
+                                        render(item) {
+                                          return View(
+                                            {
+                                              type: "button",
+                                              class: computed(
+                                                vm$.state
+                                                  .remake_model_picker_selected_map,
+                                                (selected) => {
+                                                  const map =
+                                                    selected &&
+                                                    typeof selected === "object"
+                                                      ? selected
+                                                      : {};
+                                                  return map[section.kind] ===
+                                                    item.id
+                                                    ? "white-model-detail-option is-active"
+                                                    : "white-model-detail-option";
+                                                },
+                                              ),
+                                              attributes: {
+                                                type: "button",
+                                                n: `download-remake-model-option-${section.kind}-${item.id}`,
+                                              },
+                                              onClick() {
+                                                vm$.methods.pickRemakeModelFromPicker(
+                                                  section.kind,
+                                                  item.id,
+                                                );
+                                              },
+                                            },
+                                            [
+                                              String(
+                                                item.label || item.id || "",
+                                              ),
+                                            ],
+                                          );
+                                        },
+                                      }),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            },
+                          }),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              }),
+            ],
+          ),
+        ],
+      ),
+    ],
   );
 }
 

@@ -1,0 +1,320 @@
+@import "./downloadv2.css";
+@import "./remake.css";
+
+.content-page.dl-page-canvas-page,
+.dl-page-canvas-page {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--dm-color-bg-canvas, var(--dm-content-bg));
+  color: var(--dm-color-text-primary, var(--dm-content-text));
+}
+
+.dl-page-canvas-page-panel,
+.dl-page-canvas-panel {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 12px 16px 16px;
+  box-sizing: border-box;
+  min-height: 0;
+}
+
+.dl-page-canvas-topbar {
+  display: grid;
+  gap: 8px;
+}
+
+.dl-page-canvas-heading {
+  display: grid;
+  gap: 4px;
+}
+
+.dl-page-canvas-topbar-models {
+  min-width: 0;
+}
+
+.dl-page-canvas-topbar-models .remake-story-vendor {
+  gap: 6px;
+}
+
+.dl-page-canvas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.dl-page-canvas-add-label {
+  color: var(--dm-color-text-secondary);
+  font-size: var(--dm-font-size-sm);
+}
+
+.dl-page-canvas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dl-page-canvas-stage,
+.vf-canvas-stage {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  border: var(--dm-border-width) solid var(--dm-content-border);
+  border-radius: var(--dm-radius-control);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.07) 1px, transparent 0) 0 0 / 24px 24px,
+    linear-gradient(160deg, #12151c 0%, #0b0d12 55%, #10131a 100%);
+  cursor: grab;
+  touch-action: none;
+}
+
+.vf-canvas-world {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.vf-canvas-world.is-panning {
+  cursor: grabbing;
+}
+
+.vf-canvas-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.vf-canvas-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.vf-canvas-edge {
+  fill: none;
+  stroke: rgba(140, 180, 255, 0.72);
+  stroke-width: 2.2;
+}
+
+.vf-canvas-edge.is-temp {
+  stroke: rgba(255, 200, 120, 0.9);
+  stroke-dasharray: 6 4;
+}
+
+.vf-canvas-nodes {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+}
+
+.vf-canvas-node {
+  position: absolute;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(22, 26, 34, 0.97);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+  overflow: visible;
+  color: #f3f5f8;
+}
+
+.vf-canvas-node.is-selected {
+  border-color: rgba(120, 180, 255, 0.85);
+  box-shadow:
+    0 0 0 1px rgba(120, 180, 255, 0.35),
+    0 16px 40px rgba(0, 0, 0, 0.4);
+}
+
+.vf-canvas-node.is-status-running {
+  border-color: rgba(255, 196, 96, 0.7);
+}
+
+.vf-canvas-node.is-status-error {
+  border-color: rgba(255, 120, 120, 0.75);
+}
+
+.vf-canvas-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px 12px 0 0;
+  cursor: grab;
+  user-select: none;
+}
+
+.vf-canvas-node-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vf-canvas-node-status {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 214, 140, 0.95);
+}
+
+.vf-canvas-node.is-status-error .vf-canvas-node-status {
+  color: rgba(255, 160, 160, 0.95);
+}
+
+.vf-canvas-node-body {
+  min-height: 0;
+  padding: 10px;
+  overflow: hidden;
+}
+
+.vf-canvas-node-body video,
+.vf-canvas-node-body img {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  background: #000;
+  border-radius: 8px;
+}
+
+.vf-canvas-node-body textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 160px;
+  box-sizing: border-box;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.vf-canvas-thumbs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vf-canvas-thumbs img {
+  width: 100%;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #000;
+}
+
+.vf-canvas-empty {
+  min-height: 88px;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+  color: rgba(230, 236, 245, 0.55);
+  font-size: 12px;
+  line-height: 1.4;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+}
+
+.vf-canvas-node-actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.vf-canvas-node-action {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.vf-canvas-node-action:hover {
+  border-color: rgba(140, 180, 255, 0.55);
+}
+
+.vf-canvas-node-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vf-canvas-port {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid rgba(180, 210, 255, 0.95);
+  border-radius: 50%;
+  background: #1a2230;
+  transform: translateY(-50%);
+  cursor: crosshair;
+  z-index: 3;
+}
+
+.vf-canvas-port.is-in {
+  left: -8px;
+}
+
+.vf-canvas-port.is-out {
+  right: -8px;
+}
+
+.vf-canvas-port:hover {
+  background: rgba(120, 180, 255, 0.85);
+}
+
+.vf-canvas-node.is-video {
+  border-color: rgba(110, 168, 255, 0.35);
+}
+
+.vf-canvas-node.is-reverse {
+  border-color: rgba(255, 176, 96, 0.4);
+}
+
+.vf-canvas-node.is-script {
+  border-color: rgba(140, 220, 160, 0.4);
+}
+
+.vf-canvas-node.is-image,
+.vf-canvas-node.is-frame {
+  border-color: rgba(190, 150, 255, 0.35);
+}
+
+.vf-canvas-node.is-videoGen {
+  border-color: rgba(120, 210, 255, 0.45);
+}
+
+.vf-canvas-node.is-note {
+  border-color: rgba(255, 255, 255, 0.18);
+}

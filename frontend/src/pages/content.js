@@ -9,7 +9,7 @@ import {
   createCheckboxStore,
 } from "../dmui.js";
 import { ContentViewModel } from "./content.model.js";
-import { ReverseFrameChoice, WhiteModelControls } from "./downloadv2.components.js";
+import { WhiteModelControls } from "./downloadv2.components.js";
 import ContentDetailPageView from "./content_detail.js";
 
 function ContentDetailDrawer(props) {
@@ -787,10 +787,10 @@ function ContentRowActions(props) {
         attributes: {
           type: "button",
           title: computed(reverse_job_, (job) =>
-            job === "loading" ? "反推中" : job === "ready" ? "查看反推" : "视频反推",
+            job === "loading" ? "反推中" : job === "ready" ? "查看反推" : "参考视频反推",
           ),
           "aria-label": computed(reverse_job_, (job) =>
-            job === "loading" ? "反推中" : job === "ready" ? "查看反推" : "视频反推",
+            job === "loading" ? "反推中" : job === "ready" ? "查看反推" : "参考视频反推",
           ),
         },
         onClick(event) {
@@ -860,46 +860,14 @@ function ContentRowActions(props) {
   ];
 }
 
-function ContentReverseVlmOption(props) {
-  const vm$ = props.store;
-  const checkbox = createCheckboxStore({
-    checked: vm$.state.reverse_vlm,
-  });
-  return View({ class: "content-reverse-option" }, [
-    View(
-      {
-        class: "content-reverse-vlm",
-        attributes: { n: "content-reverse-vlm" },
-        onClick() {
-          checkbox.toggle();
-        },
-      },
-      [
-        Checkbox({
-          store: checkbox,
-          attributes: {
-            n: "content-reverse-vlm-checkbox",
-            "aria-label": "看图写分镜",
-          },
-          onClick(event) {
-            event.stopPropagation();
-          },
-        }),
-        View({ attributes: { n: "content-reverse-vlm-label" } }, ["看图写分镜"]),
-      ],
-    ),
-    View(
-      {
-        class: "content-reverse-hint",
-        attributes: { n: "content-reverse-vlm-hint" },
-      },
-      ["默认关闭。勾选后默认看开头、中间、结尾 3 张；选全部会看每个镜头。不勾选则只拆镜头和声音。"],
-    ),
-    ReverseFrameChoice({
-      frames: vm$.state.reverse_vlm_frames,
-      name: "content-reverse-frames",
-    }),
-  ]);
+function ContentReverseHint() {
+  return View(
+    {
+      class: "content-reverse-hint",
+      attributes: { n: "content-reverse-vlm-hint" },
+    },
+    ["参考视频整段理解反推；按 video-analysis skill 输出专业简报。"],
+  );
 }
 
 function ContentReverseDialog(props) {
@@ -950,7 +918,7 @@ function ContentReverseDialog(props) {
               ),
             ],
           ),
-          ContentReverseVlmOption({ store: vm$ }),
+          ContentReverseHint(),
           View(
             {
               class: "content-transcript-actions",

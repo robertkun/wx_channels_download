@@ -201,14 +201,44 @@ const routes_configure = {
         component: lazy("src/pages/remake.js", "src/pages/remake.css"),
       },
       analyze: {
-        title: "视频重绘",
+        title: "视频拆解",
         pathname: "/analyze",
         component: lazy("src/pages/analyze.js", "src/pages/remake.css"),
+      },
+      canvas: {
+        title: "无限画布",
+        pathname: "/canvas",
+        component: lazy("src/pages/canvas.js", "src/pages/canvas.css"),
       },
       tasks: {
         title: "任务",
         pathname: "/tasks",
         component: lazy("src/pages/tasks.js", "src/pages/tasks.css"),
+      },
+      faces: {
+        title: "人像库",
+        pathname: "/faces",
+        component: lazy("src/pages/faces.js", "src/pages/faces.css"),
+      },
+      clothes: {
+        title: "服装库",
+        pathname: "/clothes",
+        component: lazy("src/pages/clothes.js", "src/pages/clothes.css"),
+      },
+      pose: {
+        title: "姿态库",
+        pathname: "/pose",
+        component: lazy("src/pages/pose.js", "src/pages/pose.css"),
+      },
+      demos: {
+        title: "3D演示",
+        pathname: "/demos",
+        component: lazy("src/pages/demos.js", "src/pages/demos.css"),
+      },
+      free_canvas: {
+        title: "画布",
+        pathname: "/free-canvas",
+        component: lazy("src/pages/free_canvas.js", "src/pages/free_canvas.css"),
       },
       repos: {
         title: "目录",

@@ -557,6 +557,21 @@ export function ShellViewModel(props) {
       ? { title: "任务", name: "root.shell.tasks", icon: "file-text" }
       : null,
     show_tasks_menu()
+      ? { title: "画布", name: "root.shell.free_canvas", icon: "grid-3x3" }
+      : null,
+    show_tasks_menu()
+      ? { title: "人像库", name: "root.shell.faces", icon: "users" }
+      : null,
+    show_tasks_menu()
+      ? { title: "服装库", name: "root.shell.clothes", icon: "image" }
+      : null,
+    show_tasks_menu()
+      ? { title: "姿态库", name: "root.shell.pose", icon: "activity" }
+      : null,
+    show_tasks_menu()
+      ? { title: "3D演示", name: "root.shell.demos", icon: "play" }
+      : null,
+    show_tasks_menu()
       ? { title: "目录", name: "root.shell.repos", icon: "git-branch" }
       : null,
     { title: "内容", name: "root.shell.content", icon: "library" },

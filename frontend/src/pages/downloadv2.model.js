@@ -1,4 +1,16 @@
 import { proxy_image_url } from "@/image-proxy.model.js";
+import {
+  CANVAS_ADDABLE_TYPES,
+  CANVAS_NODE_TYPES,
+  build_default_canvas_graph,
+  collect_node_images,
+  collect_node_text,
+  create_canvas_node,
+  ensure_video_node,
+  get_upstream_nodes,
+  mount_canvas_world,
+  upsert_canvas_node,
+} from "./canvas_board.js";
 
 const DOWNLOAD_PAGE_SIZE_DEFAULT = 50;
 
@@ -353,7 +365,7 @@ function DownloadV2Model(props = {}) {
   let audio_sequence = 0;
   let audio_timer = null;
   const reverse_jobs_ = refobj({});
-  const reverse_title_ = ref("视频反推");
+  const reverse_title_ = ref("参考视频反推");
   const reverse_action_label_ = ref("开始反推");
   const reverse_text_ = ref("");
   const reverse_message_ = ref("");
@@ -390,14 +402,33 @@ function DownloadV2Model(props = {}) {
   const remake_shots_ = ref([]);
   const remake_story_rows_ = ref([]);
   const remake_story_busy_map_ = ref({});
+  const remake_story_status_map_ = ref({});
   const remake_board_preview_ = ref(null);
   const remake_shot_mode_ = ref("scene");
   const remake_cut_step_ = ref(5);
   const remake_cut_busy_ = ref(false);
   const remake_cuts_ = ref([]);
   const remake_cut_message_ = ref("按 5 秒、10 秒或 15 秒切开后，每一段可以预览。");
-  const remake_story_model_ = ref("gt-image");
+  const remake_asset_selected_map_ = ref({});
+  const remake_asset_prompt_ = ref("");
+  const remake_asset_message_ = ref("从拉片预览图里点选参考图，再反推提示词。");
+  const remake_asset_busy_ = ref(false);
+  const remake_asset_phase_ = ref("");
+  const remake_asset_results_ = ref([]);
+  let remake_asset_timer = null;
+  let remake_asset_sequence = 0;
+  const canvas_nodes_ = ref([]);
+  const canvas_edges_ = ref([]);
+  const canvas_view_ = ref({ x: 24, y: 16, zoom: 0.85 });
+  const canvas_message_ = ref("节点内点运行；从右侧圆点拖到下游输入口连线。");
+  const canvas_selected_id_ = ref("");
+  let canvas_stage_api = null;
+  let canvas_graph_booted = false;
+  const remake_story_model_ = ref("gm-3-pro-image");
   const remake_prompt_llm_ = ref("deepseek");
+  const remake_model_picker_kind_ = ref("");
+  const remake_model_picker_kinds_ = ref(["video", "llm", "image"]);
+  const remake_model_picker_title_ = ref("选择模型");
   const remake_story_refs_ = ref([]);
   const remake_shot_message_ = ref("拉片后关键帧会留在这里；点关键帧可勾选作生图参考，也可上方上传替换图。");
   const remake_shot_busy_ = ref(false);
@@ -405,8 +436,10 @@ function DownloadV2Model(props = {}) {
   const remake_shot_id_ = ref("");
   let remake_shot_frames = [];
   const remake_story_prompts = Object.create(null);
+  const remake_story_prompt_dirty = Object.create(null);
   const remake_story_video_prompts = Object.create(null);
   const remake_story_scripts = Object.create(null);
+  const remake_story_script_dirty = Object.create(null);
   const remake_story_frame_ref_selected = Object.create(null);
   const remake_story_result_ref_selected = Object.create(null);
   const remake_story_result_ref_paths = Object.create(null);
@@ -420,7 +453,7 @@ function DownloadV2Model(props = {}) {
   let remake_shots_sequence = 0;
   let remake_timer = null;
   let remake_fill_from_reverse = false;
-  const remake_reverse_label_ = ref("视频反推");
+  const remake_reverse_label_ = ref("参考视频反推");
   const file_url_ = ref("");
   const file_url_title_ = ref("视频地址");
   let transcript_sequence = 0;
@@ -771,6 +804,10 @@ function DownloadV2Model(props = {}) {
       },
     }),
     remakeDialog$: new Timeless.vm.DialogCore({
+      closeable: true,
+      footer: false,
+    }),
+    remakeModelPickerDialog$: new Timeless.vm.DialogCore({
       closeable: true,
       footer: false,
     }),
@@ -1674,7 +1711,7 @@ function DownloadV2Model(props = {}) {
       stop_reverse_poll();
       reverse_text_.as("");
       reverse_message_.as(
-        (payload && (payload.message || payload.error)) || "视频反推失败",
+        (payload && (payload.message || payload.error)) || "参考视频反推失败",
       );
       reverse_action_label_.as("重新反推");
       set_reverse_job(id, "error");
@@ -1683,11 +1720,11 @@ function DownloadV2Model(props = {}) {
       ui.btn_reverse_rerun$.enable();
       if (remake_fill_from_reverse) {
         remake_fill_from_reverse = false;
-        remake_reverse_label_.as("视频反推");
+        remake_reverse_label_.as("参考视频反推");
         remake_shot_busy_.as(false);
         remake_shot_phase_.as("");
         remake_shot_message_.as(
-          (payload && (payload.message || payload.error)) || "视频反推失败",
+          (payload && (payload.message || payload.error)) || "参考视频反推失败",
         );
         sync_remake_run_button();
       }
@@ -1703,8 +1740,8 @@ function DownloadV2Model(props = {}) {
         remake_reverse_label_.as("反推中");
         remake_shot_busy_.as(true);
         remake_shot_phase_.as("reverse");
-        remake_shot_message_.as(payload.message || "正在视频反推…");
-        remake_message_.as(payload.message || "正在视频反推…");
+        remake_shot_message_.as(payload.message || "正在参考视频反推…");
+        remake_message_.as(payload.message || "正在参考视频反推…");
         sync_remake_run_button();
       }
       return;
@@ -1714,7 +1751,7 @@ function DownloadV2Model(props = {}) {
       const preview = String(payload.text || "");
       reverse_text_.as(preview);
       reverse_action_label_.as("重新反推");
-      reverse_message_.as(payload.message || "视频反推完成");
+      reverse_message_.as(payload.message || "参考视频反推完成");
       set_reverse_job(id, "ready");
       if (preview.trim()) ui.btn_reverse_copy$.enable();
       else ui.btn_reverse_copy$.disable();
@@ -1731,12 +1768,16 @@ function DownloadV2Model(props = {}) {
       }
       if (remake_fill_from_reverse) {
         remake_fill_from_reverse = false;
-        remake_reverse_label_.as("视频反推");
+        remake_reverse_label_.as("参考视频反推");
         remake_shot_busy_.as(false);
         remake_shot_phase_.as("");
-        remake_shot_message_.as(payload.message || "视频反推完成。");
-        remake_message_.as(payload.message || "视频反推完成。");
+        remake_shot_message_.as(payload.message || "参考视频反推完成。");
+        remake_message_.as(payload.message || "参考视频反推完成。");
         sync_remake_run_button();
+      }
+      if (canvas_stage_api && preview.trim()) {
+        push_canvas_reverse_node(preview);
+        canvas_message_.as("反推节点已更新到画布。");
       }
       return;
     }
@@ -1764,7 +1805,7 @@ function DownloadV2Model(props = {}) {
       if (sequence !== reverse_sequence) return null;
       stop_reverse_poll();
       reverse_action_label_.as("重新反推");
-      reverse_message_.as("任务服务没有在运行。视频反推需要本机任务页保持启动。");
+      reverse_message_.as("任务服务没有在运行。参考视频反推需要本机任务页保持启动。");
       set_reverse_job(id, "error");
       ui.btn_reverse_rerun$.enable();
       return null;
@@ -1814,8 +1855,8 @@ function DownloadV2Model(props = {}) {
           body: JSON.stringify({
           path: media_path,
           force: Boolean(force),
-          use_vlm: reverse_vlm_.value !== false,
-          vlm_images: reverse_vlm_frames_.value === "all" ? 0 : 3,
+          use_vlm: true,
+          vlm_images: 0,
           prompt_llm: selected_prompt_llm(),
         }),
       });
@@ -1831,7 +1872,7 @@ function DownloadV2Model(props = {}) {
       stop_reverse_poll();
       reverse_message_.as(
         offline
-          ? "任务服务没有在运行。视频反推需要本机任务页保持启动。"
+          ? "任务服务没有在运行。参考视频反推需要本机任务页保持启动。"
           : message,
       );
       reverse_action_label_.as("重新反推");
@@ -1884,7 +1925,7 @@ function DownloadV2Model(props = {}) {
       return null;
     }
     stop_reverse_poll();
-    const title = String(raw.name || raw.title || "视频反推").trim() || "视频反推";
+    const title = String(raw.name || raw.title || "参考视频反推").trim() || "参考视频反推";
     reverse_task_id_.as(id);
     reverse_title_.as(title);
     reverse_text_.as("");
@@ -2319,7 +2360,7 @@ function DownloadV2Model(props = {}) {
   function remake_idle_message() {
     const label = String(remake_page_label_.value || "").trim();
     if (label === "视频复刻") return "可上传替换图，切割后按段复刻。";
-    return "可先视频反推，再按镜生图。";
+    return "可先参考视频反推，再按镜生图。";
   }
 
   async function refresh_remake(sequence, id) {
@@ -2365,8 +2406,103 @@ function DownloadV2Model(props = {}) {
     return !raw || raw.startsWith("按参考图重绘这一镜头的分镜静帧");
   }
 
+  const REMAKE_MODEL_CATALOG = {
+    video: [
+      {
+        vendor: "皮皮虾AI",
+        models: [
+          { id: "mu-video", label: "MU Video" },
+          { id: "hailuo-2-3", label: "Hailuo 2.3" },
+          { id: "buming-h3", label: "Hailuo H3" },
+          { id: "wan-3-0", label: "Wan 3.0" },
+        ],
+      },
+      {
+        vendor: "RunningHub",
+        models: [{ id: "hailuo", label: "Hailuo H3" }],
+      },
+    ],
+    image: [
+      {
+        vendor: "皮皮虾AI",
+        models: [
+          { id: "mj-img", label: "MJ" },
+          { id: "mu-image", label: "MU 生图" },
+          { id: "gt-image", label: "GT Image 2" },
+          { id: "gm-3-pro-image", label: "GM-3 Pro Image" },
+          { id: "seedream", label: "Seedream 5.0" },
+        ],
+      },
+      {
+        vendor: "JOY",
+        models: [
+          { id: "joy-gemini", label: "Gemini 3 Pro Image" },
+          { id: "joy-gpt-image", label: "GPT Image 2" },
+        ],
+      },
+    ],
+    llm: [
+      {
+        vendor: "DeepSeek",
+        models: [{ id: "deepseek", label: "DeepSeek" }],
+      },
+      {
+        vendor: "NVIDIA",
+        models: [{ id: "nemotron", label: "Nemotron" }],
+      },
+      {
+        vendor: "皮皮虾AI",
+        models: [
+          { id: "gm-3-pro", label: "GM-3 Pro" },
+          { id: "gemini-3.8-flash", label: "GM-3.8 Flash" },
+          { id: "gt-5.5", label: "GT-5.5" },
+        ],
+      },
+    ],
+  };
+
+  function remake_model_catalog(kind) {
+    const key = String(kind || "").trim();
+    return Array.isArray(REMAKE_MODEL_CATALOG[key]) ? REMAKE_MODEL_CATALOG[key] : [];
+  }
+
+  function find_remake_model_meta(kind, modelId) {
+    const want = String(modelId || "").trim();
+    for (const group of remake_model_catalog(kind)) {
+      for (const item of group.models || []) {
+        if (String(item.id || "") === want) {
+          return { vendor: group.vendor, id: item.id, label: item.label };
+        }
+      }
+    }
+    return null;
+  }
+
   function story_image_label(model) {
+    const meta = find_remake_model_meta("image", model);
+    if (meta) return meta.label;
     const key = String(model || "").trim();
+    if (
+      key === "joy-gemini" ||
+      key === "joy" ||
+      key === "gemini-3-pro-image-preview"
+    ) {
+      return "Gemini 3 Pro Image";
+    }
+    if (
+      key === "joy-gpt-image" ||
+      key === "joy-gpt" ||
+      key === "gpt-image-2-joybuilder"
+    ) {
+      return "GPT Image 2";
+    }
+    if (
+      key === "gm-3-pro-image" ||
+      key === "gm3-pro-image" ||
+      key === "gemini-3-pro-image"
+    ) {
+      return "GM-3 Pro Image";
+    }
     if (key === "seedream") return "Seedream 5.0";
     if (key === "gt-image" || key === "gt-image-2" || key === "gpt-image-2") {
       return "GT Image 2";
@@ -2376,9 +2512,165 @@ function DownloadV2Model(props = {}) {
     return "GT Image 2";
   }
 
+  function remake_video_model_label(model) {
+    const key = String(model || "").trim() || "mu-video";
+    const meta = find_remake_model_meta("video", key);
+    return meta ? meta.label : key === "mu-video" ? "MU Video" : key;
+  }
+
+  function remake_video_model_vendor(model) {
+    const key = String(model || "").trim() || "mu-video";
+    const meta = find_remake_model_meta("video", key);
+    return meta ? meta.vendor : "皮皮虾AI";
+  }
+
+  function remake_image_model_vendor(model) {
+    const meta = find_remake_model_meta("image", model);
+    return meta ? meta.vendor : "皮皮虾AI";
+  }
+
+  function remake_llm_vendor(model) {
+    const meta = find_remake_model_meta("llm", model);
+    return meta ? meta.vendor : "DeepSeek";
+  }
+
+  function remake_model_summary(kind) {
+    if (kind === "video") {
+      const model =
+        String((remake_reference_.value && remake_reference_.value.model) || "").trim() ||
+        "mu-video";
+      return `${remake_video_model_vendor(model)} · ${remake_video_model_label(model)}`;
+    }
+    if (kind === "image") {
+      const model = String(remake_story_model_.value || "").trim() || "gm-3-pro-image";
+      return `${remake_image_model_vendor(model)} · ${story_image_label(model)}`;
+    }
+    if (kind === "llm") {
+      const model = selected_prompt_llm();
+      return `${remake_llm_vendor(model)} · ${story_prompt_llm_label(model)}`;
+    }
+    return "";
+  }
+
+  const REMAKE_MODEL_KIND_LABELS = {
+    video: "视频模型",
+    llm: "推理模型",
+    image: "生图模型",
+  };
+
+  function remake_model_picker_groups() {
+    return remake_model_catalog(remake_model_picker_kind_.value);
+  }
+
+  function remake_model_selected_id(kind) {
+    const key = String(kind || "").trim();
+    if (key === "video") {
+      return (
+        String((remake_reference_.value && remake_reference_.value.model) || "").trim() ||
+        "mu-video"
+      );
+    }
+    if (key === "image") {
+      return String(remake_story_model_.value || "").trim() || "gm-3-pro-image";
+    }
+    if (key === "llm") return selected_prompt_llm();
+    return "";
+  }
+
+  function remake_model_picker_selected() {
+    return remake_model_selected_id(remake_model_picker_kind_.value);
+  }
+
+  function remake_model_picker_selected_map() {
+    return {
+      video: remake_model_selected_id("video"),
+      llm: remake_model_selected_id("llm"),
+      image: remake_model_selected_id("image"),
+    };
+  }
+
+  function remake_model_picker_sections() {
+    const kinds = Array.isArray(remake_model_picker_kinds_.value)
+      ? remake_model_picker_kinds_.value
+      : [];
+    return kinds
+      .map((kind) => {
+        const key = String(kind || "").trim();
+        if (!REMAKE_MODEL_KIND_LABELS[key]) return null;
+        return {
+          kind: key,
+          label: REMAKE_MODEL_KIND_LABELS[key],
+          vendors: remake_model_catalog(key).map((group) => ({
+            vendor: group.vendor,
+            vendorKey: `${key}:${group.vendor}`,
+            models: Array.isArray(group.models) ? group.models : [],
+          })),
+        };
+      })
+      .filter(Boolean);
+  }
+
+  function open_remake_model_picker(kindOrKinds) {
+    let kinds = [];
+    if (Array.isArray(kindOrKinds)) {
+      kinds = kindOrKinds.map((item) => String(item || "").trim()).filter(Boolean);
+    } else {
+      const key = String(kindOrKinds || "").trim();
+      if (key === "all" || !key) kinds = ["video", "llm", "image"];
+      else if (["video", "image", "llm"].includes(key)) kinds = [key];
+      else kinds = ["video", "llm", "image"];
+    }
+    kinds = kinds.filter((item) => REMAKE_MODEL_KIND_LABELS[item]);
+    if (!kinds.length) kinds = ["video"];
+    remake_model_picker_kinds_.as(kinds);
+    remake_model_picker_kind_.as(kinds[0] || "");
+    remake_model_picker_title_.as(
+      kinds.length > 1 ? "选择模型" : `选择${REMAKE_MODEL_KIND_LABELS[kinds[0]]}`,
+    );
+    ui.remakeModelPickerDialog$.show();
+  }
+
+  function pick_remake_model_from_picker(kind, modelId) {
+    const key = String(kind || remake_model_picker_kind_.value || "").trim();
+    const value = String(modelId || "").trim();
+    if (!value || !REMAKE_MODEL_KIND_LABELS[key]) return;
+    remake_model_picker_kind_.as(key);
+    if (key === "video") {
+      const current = normalize_remake_reference();
+      current.model = ["hailuo", "hailuo-2-3", "buming-h3", "wan-3-0"].includes(value)
+        ? value
+        : "mu-video";
+      remake_reference_.as(current);
+      sync_remake_run_button();
+    } else if (key === "image") {
+      pick_remake_story_model(value);
+    } else if (key === "llm") {
+      pick_remake_prompt_llm(value);
+    }
+    // 统一弹框内可连选多种模型，不自动关闭；点对话框关闭即可。
+  }
+
   function pick_remake_story_model(value) {
     const raw = String(value || "").trim();
-    if (raw === "seedream") remake_story_model_.as("seedream");
+    if (
+      raw === "joy-gemini" ||
+      raw === "joy" ||
+      raw === "gemini-3-pro-image-preview"
+    ) {
+      remake_story_model_.as("joy-gemini");
+    } else if (
+      raw === "joy-gpt-image" ||
+      raw === "joy-gpt" ||
+      raw === "gpt-image-2-joybuilder"
+    ) {
+      remake_story_model_.as("joy-gpt-image");
+    } else if (
+      raw === "gm-3-pro-image" ||
+      raw === "gm3-pro-image" ||
+      raw === "gemini-3-pro-image"
+    ) {
+      remake_story_model_.as("gm-3-pro-image");
+    } else if (raw === "seedream") remake_story_model_.as("seedream");
     else if (raw === "mj-img" || raw === "mj" || raw === "mj_imagine") {
       remake_story_model_.as("mj-img");
     } else if (raw === "mu-image" || raw === "muse-image") {
@@ -2387,7 +2679,19 @@ function DownloadV2Model(props = {}) {
   }
 
   function story_prompt_llm_label(model) {
+    const meta = find_remake_model_meta("llm", model);
+    if (meta) return meta.label;
     const key = String(model || "").trim();
+    if (key === "gm-3-pro" || key === "gemini-3-pro" || key === "gm3-pro") {
+      return "GM-3 Pro";
+    }
+    if (
+      key === "gemini-3.8-flash" ||
+      key === "gm-3.8-flash" ||
+      key === "gm3.8-flash"
+    ) {
+      return "GM-3.8 Flash";
+    }
     if (key === "gt-5.5") return "GT-5.5";
     if (key === "deepseek") return "DeepSeek";
     return "Nemotron";
@@ -2397,13 +2701,44 @@ function DownloadV2Model(props = {}) {
     const key = String(value || "").trim();
     if (key === "nemotron") remake_prompt_llm_.as("nemotron");
     else if (key === "gt-5.5") remake_prompt_llm_.as("gt-5.5");
-    else remake_prompt_llm_.as("deepseek");
+    else if (
+      key === "gm-3-pro" ||
+      key === "gemini-3-pro" ||
+      key === "gm3-pro"
+    ) {
+      remake_prompt_llm_.as("gm-3-pro");
+    } else if (
+      key === "gemini-3.8-flash" ||
+      key === "gm-3.8-flash" ||
+      key === "gm3.8-flash"
+    ) {
+      remake_prompt_llm_.as("gemini-3.8-flash");
+    } else remake_prompt_llm_.as("deepseek");
   }
 
   function selected_prompt_llm() {
     const key = String(remake_prompt_llm_.value || "").trim();
     if (key === "nemotron" || key === "gt-5.5") return key;
+    if (key === "gm-3-pro" || key === "gemini-3-pro" || key === "gm3-pro") {
+      return "gm-3-pro";
+    }
+    if (
+      key === "gemini-3.8-flash" ||
+      key === "gm-3.8-flash" ||
+      key === "gm3.8-flash"
+    ) {
+      return "gemini-3.8-flash";
+    }
     return "deepseek";
+  }
+
+  function normalize_story_ref_kind(raw) {
+    const text = String(raw || "").trim().toLowerCase();
+    if (text === "scene" || text === "场景" || text === "setting") return "scene";
+    if (text === "prop" || text === "props" || text === "道具" || text === "object") {
+      return "prop";
+    }
+    return "person";
   }
 
   function show_remake_story_refs(items) {
@@ -2414,12 +2749,15 @@ function DownloadV2Model(props = {}) {
           const id = String((item && item.id) || "").trim();
           const path = String((item && item.path) || "").trim();
           if (!id || !path) return null;
+          const kind = normalize_story_ref_kind(item && item.kind);
+          const selected = item && item.selected !== false;
           return {
             id,
             path,
+            kind,
             url: `${task_file_href(path, false)}&t=${Date.now()}`,
-            selected: item && item.selected !== false,
-            rowKey: `${id}:${item && item.selected !== false ? "1" : "0"}:${index}`,
+            selected,
+            rowKey: `${id}:${kind}:${selected ? "1" : "0"}:${index}`,
           };
         })
         .filter(Boolean),
@@ -2483,11 +2821,21 @@ function DownloadV2Model(props = {}) {
     return [...(use_result ? [`gen:${target}`] : []), ...uploads].slice(0, REMAKE_STORY_REF_MAX);
   }
 
-  function selected_story_ref_count() {
+  function selected_image_story_ref_count() {
+    // 生图参考池：只计上传替换图 + 关键帧。结果图是视频参考，不占这个名额。
     return (
-      selected_upload_story_ref_ids().length +
-      selected_frame_story_ref_ids().length +
-      selected_result_story_ref_ids().length
+      selected_upload_story_ref_ids().length + selected_frame_story_ref_ids().length
+    );
+  }
+
+  function selected_video_story_ref_count(shotId) {
+    return selected_video_ref_ids(shotId).length;
+  }
+
+  function selected_story_ref_count() {
+    // 兼容旧调用：总览用，不再拿它拦上传/关键帧勾选。
+    return (
+      selected_image_story_ref_count() + selected_result_story_ref_ids().length
     );
   }
 
@@ -2536,23 +2884,29 @@ function DownloadV2Model(props = {}) {
     const current = (remake_story_refs_.value || []).find(
       (item) => String(item.id || "") === id,
     );
-    const turning_on = !(current && current.selected !== false);
-    if (turning_on && selected_story_ref_count() >= REMAKE_STORY_REF_MAX) {
+    if (!current) return;
+    const turning_on = current.selected === false;
+    if (turning_on && selected_image_story_ref_count() >= REMAKE_STORY_REF_MAX) {
       remake_shot_message_.as(
-        `参考图最多 ${REMAKE_STORY_REF_MAX} 张（含上传、关键帧、结果图）。`,
+        `生图参考最多 ${REMAKE_STORY_REF_MAX} 张（上传替换图 + 关键帧）。结果图不占这个名额。`,
       );
       return;
     }
     const next = (remake_story_refs_.value || []).map((item) => {
       if (String(item.id || "") !== id) return item;
-      const selected = item.selected === false;
+      const kind = normalize_story_ref_kind(item.kind);
       return {
         ...item,
-        selected,
-        rowKey: `${id}:${selected ? "1" : "0"}`,
+        selected: turning_on,
+        rowKey: `${id}:${kind}:${turning_on ? "1" : "0"}`,
       };
     });
     remake_story_refs_.as(next);
+    remake_shot_message_.as(
+      turning_on
+        ? `已选用替换图（生图参考 ${selected_image_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`
+        : `已取消选用替换图（生图参考 ${selected_image_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`,
+    );
     const source = String(remake_source_.value || "").trim();
     if (!source) return;
     fetch(`${task_console_origin()}/api/video-remake/storyboard-refs`, {
@@ -2571,9 +2925,9 @@ function DownloadV2Model(props = {}) {
     const id = String(shotId || "").trim();
     if (!id) return;
     const turning_on = !remake_story_frame_ref_selected[id];
-    if (turning_on && selected_story_ref_count() >= REMAKE_STORY_REF_MAX) {
+    if (turning_on && selected_image_story_ref_count() >= REMAKE_STORY_REF_MAX) {
       remake_shot_message_.as(
-        `参考图最多 ${REMAKE_STORY_REF_MAX} 张（含上传、关键帧、结果图）。`,
+        `生图参考最多 ${REMAKE_STORY_REF_MAX} 张（上传替换图 + 关键帧）。结果图不占这个名额。`,
       );
       return;
     }
@@ -2584,14 +2938,14 @@ function DownloadV2Model(props = {}) {
         return {
           ...row,
           refSelected: turning_on,
-          rowKey: `${id}:ref:${turning_on ? "1" : "0"}:${row.rowKey || ""}`,
+          rowKey: id,
         };
       }),
     );
     remake_shot_message_.as(
       turning_on
-        ? `已选第 ${id} 镜关键帧作参考（${selected_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`
-        : `已取消第 ${id} 镜关键帧参考（${selected_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`,
+        ? `已选第 ${id} 镜关键帧作参考（生图参考 ${selected_image_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`
+        : `已取消第 ${id} 镜关键帧参考（生图参考 ${selected_image_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`,
     );
   }
 
@@ -2606,11 +2960,16 @@ function DownloadV2Model(props = {}) {
       return;
     }
     const turning_on = !remake_story_result_ref_selected[id];
-    if (turning_on && selected_story_ref_count() >= REMAKE_STORY_REF_MAX) {
-      remake_shot_message_.as(
-        `参考图最多 ${REMAKE_STORY_REF_MAX} 张（含上传、关键帧、结果图）。`,
-      );
-      return;
+    if (turning_on) {
+      // 视频参考只看「本行结果图 + 已选上传图」，不把其他行的结果图算进来。
+      const preview_count =
+        selected_upload_story_ref_ids().length + 1;
+      if (preview_count > REMAKE_STORY_REF_MAX) {
+        remake_shot_message_.as(
+          `视频参考最多 ${REMAKE_STORY_REF_MAX} 张（本行结果图 + 上传替换图）。`,
+        );
+        return;
+      }
     }
     remake_story_result_ref_selected[id] = turning_on;
     remake_story_rows_.as(
@@ -2619,35 +2978,41 @@ function DownloadV2Model(props = {}) {
         return {
           ...item,
           resultRefSelected: turning_on,
-          rowKey: `${id}:gen:${turning_on ? "1" : "0"}:${item.rowKey || ""}`,
+          rowKey: id,
         };
       }),
     );
     remake_shot_message_.as(
       turning_on
-        ? `已选第 ${id} 镜结果图作视频参考（${selected_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`
-        : `已取消第 ${id} 镜结果图参考（${selected_story_ref_count()}/${REMAKE_STORY_REF_MAX}）。`,
+        ? `已选第 ${id} 镜结果图作视频参考（${selected_video_story_ref_count(id)}/${REMAKE_STORY_REF_MAX}）。`
+        : `已取消第 ${id} 镜结果图参考（${selected_video_story_ref_count(id)}/${REMAKE_STORY_REF_MAX}）。`,
     );
   }
 
-  async function upload_remake_story_refs(fileList) {
+  async function upload_remake_story_refs(fileList, kindInput) {
     const source = String(remake_source_.value || "").trim();
+    const kind = normalize_story_ref_kind(kindInput);
+    const labels = { person: "人物", scene: "场景", prop: "道具" };
+    const label = labels[kind] || "替换图";
     if (!source) {
-      remake_shot_message_.as("先打开一条已下载视频，再上传替换图。");
+      remake_shot_message_.as(`先打开一条已下载视频，再上传${label}图。`);
       return null;
     }
     const files = Array.from(fileList || []).filter(Boolean);
     if (!files.length) return null;
-    const current = remake_story_refs_.value || [];
-    const room = Math.max(0, 5 - current.length);
+    const current = (remake_story_refs_.value || []).filter(
+      (item) => normalize_story_ref_kind(item && item.kind) === kind,
+    );
+    const room = Math.max(0, 1 - current.length);
     if (room <= 0) {
-      remake_shot_message_.as("替换图最多 5 张。");
+      remake_shot_message_.as(`${label}替换图最多 1 张。`);
       return null;
     }
     const body = new FormData();
     body.append("path", source);
+    body.append("kind", kind);
     files.slice(0, room).forEach((file, index) => {
-      body.append(`image_${index}`, file, file.name || `ref-${index + 1}.jpg`);
+      body.append(`image_${index}`, file, file.name || `ref-${kind}-${index + 1}.jpg`);
     });
     try {
       const response = await fetch(
@@ -2656,16 +3021,19 @@ function DownloadV2Model(props = {}) {
       );
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload || payload.ok === false) {
-        remake_shot_message_.as((payload && payload.error) || "上传替换图失败");
+        remake_shot_message_.as((payload && payload.error) || `上传${label}图失败`);
         return payload;
       }
       show_remake_story_refs(payload.items || []);
+      const count = (payload.items || []).filter(
+        (item) => normalize_story_ref_kind(item && item.kind) === kind,
+      ).length;
       remake_shot_message_.as(
-        `已上传替换图 ${(payload.items || []).length}/5。勾选后可用于片段复刻，也可和关键帧一起作生图参考。`,
+        `已上传${label}图 ${count}/1。勾选后可用于片段复刻，也可和关键帧一起作生图参考。`,
       );
       return payload;
     } catch (_error) {
-      remake_shot_message_.as("任务服务没有在运行。上传替换图需要本机任务页保持启动。");
+      remake_shot_message_.as(`任务服务没有在运行。上传${label}图需要本机任务页保持启动。`);
       return null;
     }
   }
@@ -2750,13 +3118,14 @@ function DownloadV2Model(props = {}) {
       const text = String((frame && frame.prompt) || "").trim();
       const video_text = String((frame && frame.video_prompt) || "").trim();
       const script_text = String((frame && frame.script) || "").trim();
-      if (id && text && !is_weak_story_prompt(text)) {
+      // 用户正在手改时，不要用服务端旧稿覆盖本地草稿。
+      if (id && text && !is_weak_story_prompt(text) && !remake_story_prompt_dirty[id]) {
         remake_story_prompts[id] = text;
       }
       if (id && video_text) {
         remake_story_video_prompts[id] = video_text;
       }
-      if (id && script_text) {
+      if (id && script_text && !remake_story_script_dirty[id]) {
         remake_story_scripts[id] = script_text;
       }
     });
@@ -2783,7 +3152,7 @@ function DownloadV2Model(props = {}) {
       return target ? `正在写第 ${target} 镜分镜脚本…` : "正在写分镜脚本…";
     }
     return target
-      ? `正在用 ${story_image_label(remake_story_model_.value)} 生成第 ${target} 镜…`
+      ? `正在用 ${remake_model_summary("image")} 生成第 ${target} 镜…`
       : "正在生成分镜图…";
   }
 
@@ -2845,18 +3214,56 @@ function DownloadV2Model(props = {}) {
 
   function set_story_row_status(shotId, status) {
     const target = String(shotId || "").trim();
+    if (!target) return;
     const note = String(status || "").trim();
-    if (!target || !note) return;
     remake_shot_frames = (remake_shot_frames || []).map((frame) => {
       if (String(frame.id || "") !== target) return frame;
       return { ...frame, status: note };
     });
+    const next_map = { ...(remake_story_status_map_.value || {}) };
+    if (note) next_map[target] = note;
+    else delete next_map[target];
+    remake_story_status_map_.as(next_map);
+    // 直接补丁行数据，避免等整表重建时接口 frames 把「正在生成」盖掉。
+    const rows = remake_story_rows_.value || [];
+    if (rows.some((item) => item && item.id === target)) {
+      remake_story_rows_.as(
+        rows.map((item) =>
+          item && item.id === target ? { ...item, status: note } : item,
+        ),
+      );
+    }
+  }
+
+  function clear_story_status_map() {
+    remake_story_status_map_.as({});
+  }
+
+  function resolve_story_row_status(id, frameStatus, busyPhase) {
+    const map = remake_story_status_map_.value || {};
+    const mapped = String(map[id] || "").trim();
+    const raw = String(frameStatus || "").trim();
+    const cleaned = /分镜脚本已写好/.test(raw) ? "" : raw;
+    // 进行中优先本地状态，防止轮询回包的空/旧 status 冲掉说明。
+    if (busyPhase && mapped) return mapped;
+    if (cleaned) return cleaned;
+    return mapped;
   }
 
   function show_remake_shots(frames, selectedId) {
     const selected = String(selectedId || "");
     const busy_map = remake_story_busy_map_.value || {};
     remake_shot_frames = Array.isArray(frames) ? frames : [];
+    // 把本地进行中状态写回 frames，避免后续又被空 status 覆盖。
+    const status_map = remake_story_status_map_.value || {};
+    remake_shot_frames = remake_shot_frames.map((frame) => {
+      const id = String((frame && frame.id) || "");
+      const busy = String(busy_map[id] || busy_map[""] || "");
+      const mapped = String(status_map[id] || "").trim();
+      if (!id || !busy || !mapped) return frame;
+      if (String(frame.status || "").trim() === mapped) return frame;
+      return { ...frame, status: mapped };
+    });
     remake_shots_.as(
       remake_shot_frames.map((frame) => {
         const picture = String(frame.path || "");
@@ -2888,13 +3295,18 @@ function DownloadV2Model(props = {}) {
         const video = String(frame.video || "").trim();
         const saved = String(frame.prompt || "").trim();
         const saved_video = String(frame.video_prompt || "").trim();
-        const raw_status = String(frame.status || "").trim();
-        const status = /分镜脚本已写好/.test(raw_status) ? "" : raw_status;
+        const busy_phase = String(busy_map[id] || busy_map[""] || "");
+        const status = resolve_story_row_status(id, frame.status, busy_phase);
         const saved_script = String(frame.script || "").trim();
-        if (saved && !is_weak_story_prompt(saved)) {
-          remake_story_prompts[id] = saved;
-        } else if (saved && is_weak_story_prompt(remake_story_prompts[id] || "")) {
-          remake_story_prompts[id] = "";
+        // 手改草稿优先；仅在无脏标记时用磁盘/服务端文案灌入。
+        if (!remake_story_prompt_dirty[id]) {
+          if (saved && !is_weak_story_prompt(saved)) {
+            remake_story_prompts[id] = saved;
+          } else if (saved && is_weak_story_prompt(remake_story_prompts[id] || "")) {
+            remake_story_prompts[id] = "";
+          } else if (!(id in remake_story_prompts)) {
+            remake_story_prompts[id] = is_weak_story_prompt(saved) ? "" : saved;
+          }
         } else if (!(id in remake_story_prompts)) {
           remake_story_prompts[id] = is_weak_story_prompt(saved) ? "" : saved;
         }
@@ -2903,34 +3315,31 @@ function DownloadV2Model(props = {}) {
         } else if (!(id in remake_story_video_prompts)) {
           remake_story_video_prompts[id] = remake_story_prompts[id] || "";
         }
-        if (saved_script) {
-          remake_story_scripts[id] = saved_script;
+        if (!remake_story_script_dirty[id]) {
+          if (saved_script) {
+            remake_story_scripts[id] = saved_script;
+          } else if (!(id in remake_story_scripts)) {
+            remake_story_scripts[id] = "";
+          }
         } else if (!(id in remake_story_scripts)) {
-          remake_story_scripts[id] = "";
+          remake_story_scripts[id] = saved_script || "";
         }
         const prompt = remake_story_prompts[id] || "";
         const video_prompt = remake_story_video_prompts[id] || "";
         const shot_script = remake_story_scripts[id] || "";
+        // 脏草稿回写到 frames，避免后续刷新又读到旧 prompt。
+        if (remake_story_prompt_dirty[id] && frame.prompt !== prompt) {
+          frame.prompt = prompt;
+        }
+        if (remake_story_script_dirty[id] && frame.script !== shot_script) {
+          frame.script = shot_script;
+        }
         const ref_selected = Boolean(remake_story_frame_ref_selected[id]);
         const result_ref_selected = Boolean(sync_result_ref_default(id, generated));
-        const version = [
-          prompt.length,
-          prompt.slice(0, 16),
-          video_prompt.length,
-          video_prompt.slice(0, 16),
-          generated ? "1" : "0",
-          String(generated_paths.length),
-          video ? "1" : "0",
-          status.length,
-          status.slice(0, 16),
-          shot_script.length,
-          shot_script.slice(0, 16),
-          ref_selected ? "1" : "0",
-          result_ref_selected ? "1" : "0",
-        ].join(":");
+        // rowKey 必须稳定：不能把提示词长度/内容编进 key，否则输入时整行重挂载、光标乱跳。
         return {
           id,
-          rowKey: `${id}:${version}`,
+          rowKey: id,
           path: picture,
           url: picture ? `${task_file_href(picture, false)}&t=${Date.now()}` : "",
           caption: shot_caption(frame),
@@ -2956,6 +3365,43 @@ function DownloadV2Model(props = {}) {
         };
       }),
     );
+    // 非忙碌镜：把最终状态同步进独立 map，供状态列直接订阅刷新。
+    const synced_status = { ...(remake_story_status_map_.value || {}) };
+    let status_dirty = false;
+    (remake_story_rows_.value || []).forEach((row) => {
+      const id = String((row && row.id) || "");
+      if (!id || busy_map[id] || busy_map[""]) return;
+      const note = String((row && row.status) || "").trim();
+      if (!note) return;
+      if (synced_status[id] === note) return;
+      synced_status[id] = note;
+      status_dirty = true;
+    });
+    if (status_dirty) remake_story_status_map_.as(synced_status);
+    // 列表不因提示词重挂载后，需把服务端/缓存里的文案回填到未聚焦的输入框。
+    // Timeless For 的 DOM 往往在 microtask 之后才落稳；用 rAF 避免填到旧节点或被重挂载清空。
+    schedule_story_box_fill();
+  }
+
+  let story_box_fill_raf = 0;
+
+  function schedule_story_box_fill() {
+    if (story_box_fill_raf) cancelAnimationFrame(story_box_fill_raf);
+    story_box_fill_raf = requestAnimationFrame(() => {
+      story_box_fill_raf = requestAnimationFrame(() => {
+        story_box_fill_raf = 0;
+        flush_story_box_fill();
+      });
+    });
+  }
+
+  function flush_story_box_fill() {
+    (remake_story_rows_.value || []).forEach((row) => {
+      const id = String((row && row.id) || "");
+      if (!id) return;
+      fill_story_prompt_box(id, remake_story_prompts[id] || row.prompt || "");
+      fill_story_script_box(id, remake_story_scripts[id] || row.script || "");
+    });
   }
 
   function sync_remake_story_script_text() {
@@ -2968,25 +3414,86 @@ function DownloadV2Model(props = {}) {
     remake_story_script_.as(parts.join("\n\n"));
   }
 
+  function story_prompt_cached(shotId) {
+    const id = String(shotId || "").trim();
+    if (!id) return "";
+    if (id in remake_story_prompts) return String(remake_story_prompts[id] || "");
+    const row = (remake_story_rows_.value || []).find((item) => item.id === id);
+    return String((row && row.prompt) || "");
+  }
+
+  function story_script_cached(shotId) {
+    const id = String(shotId || "").trim();
+    if (!id) return "";
+    if (id in remake_story_scripts) return String(remake_story_scripts[id] || "");
+    const row = (remake_story_rows_.value || []).find((item) => item.id === id);
+    return String((row && row.script) || "");
+  }
+
+  function fill_story_prompt_box(id, text) {
+    const area = document.querySelector(
+      `[data-story-prompt="${CSS.escape(String(id))}"]`,
+    );
+    if (!area || document.activeElement === area) return;
+    const next = String(text || "");
+    if (area.value === next) return;
+    area.value = next;
+  }
+
+  function fill_story_script_box(id, text) {
+    const area = document.querySelector(
+      `[data-story-script="${CSS.escape(String(id))}"]`,
+    );
+    if (!area || document.activeElement === area) return;
+    const next = String(text || "");
+    if (area.value === next) return;
+    area.value = next;
+  }
+
+  function sync_shot_frame_field(shotId, patch) {
+    const id = String(shotId || "").trim();
+    if (!id || !patch) return;
+    remake_shot_frames = (remake_shot_frames || []).map((frame) => {
+      if (String(frame.id || "") !== id) return frame;
+      return { ...frame, ...patch };
+    });
+  }
+
+  function read_story_prompt_draft(shotId) {
+    const id = String(shotId || "").trim();
+    const area = document.querySelector(
+      `[data-story-prompt="${CSS.escape(id)}"]`,
+    );
+    if (area && typeof area.value === "string") {
+      return area.value;
+    }
+    return remake_story_prompts[id] || "";
+  }
+
+  function commit_story_prompt_draft(shotId, text) {
+    const id = String(shotId || "").trim();
+    if (!id) return "";
+    const draft = String(text || "");
+    remake_story_prompts[id] = draft;
+    remake_story_prompt_dirty[id] = false;
+    sync_shot_frame_field(id, { prompt: draft });
+    const rows = remake_story_rows_.value || [];
+    const row = rows.find((item) => item.id === id);
+    if (row) row.prompt = draft;
+    fill_story_prompt_box(id, draft);
+    return draft;
+  }
+
   function update_remake_story_script(shotId, script) {
     const id = String(shotId || "").trim();
     if (!id) return;
     remake_story_scripts[id] = String(script || "");
-    remake_shot_frames = (remake_shot_frames || []).map((frame) => {
-      if (String(frame.id || "") !== id) return frame;
-      return { ...frame, script: remake_story_scripts[id] };
-    });
-    remake_story_rows_.as(
-      (remake_story_rows_.value || []).map((row) => {
-        if (row.id !== id) return row;
-        const next = remake_story_scripts[id];
-        return {
-          ...row,
-          script: next,
-          rowKey: `${id}:s:${String(next.length)}:${next.slice(0, 24)}`,
-        };
-      }),
-    );
+    remake_story_script_dirty[id] = true;
+    sync_shot_frame_field(id, { script: remake_story_scripts[id] });
+    // 只改缓存，不改 rowKey / 不触发列表重挂载，避免输入时光标跳动。
+    const rows = remake_story_rows_.value || [];
+    const row = rows.find((item) => item.id === id);
+    if (row) row.script = remake_story_scripts[id];
     sync_remake_story_script_text();
   }
 
@@ -2994,39 +3501,21 @@ function DownloadV2Model(props = {}) {
     const id = String(shotId || "").trim();
     if (!id) return;
     remake_story_prompts[id] = String(prompt || "");
-    if (!String(remake_story_video_prompts[id] || "").trim()) {
-      remake_story_video_prompts[id] = remake_story_prompts[id];
-    }
-    remake_story_rows_.as(
-      (remake_story_rows_.value || []).map((row) => {
-        if (row.id !== id) return row;
-        const next = remake_story_prompts[id];
-        const video_prompt = remake_story_video_prompts[id] || "";
-        return {
-          ...row,
-          prompt: next,
-          videoPrompt: video_prompt,
-          rowKey: `${id}:${String(next.length)}:${next.slice(0, 16)}:${String(video_prompt.length)}`,
-        };
-      }),
-    );
+    remake_story_prompt_dirty[id] = true;
+    sync_shot_frame_field(id, { prompt: remake_story_prompts[id] });
+    const rows = remake_story_rows_.value || [];
+    const row = rows.find((item) => item.id === id);
+    if (row) row.prompt = remake_story_prompts[id];
   }
 
   function update_remake_story_video_prompt(shotId, prompt) {
     const id = String(shotId || "").trim();
     if (!id) return;
     remake_story_video_prompts[id] = String(prompt || "");
-    remake_story_rows_.as(
-      (remake_story_rows_.value || []).map((row) => {
-        if (row.id !== id) return row;
-        const next = remake_story_video_prompts[id];
-        return {
-          ...row,
-          videoPrompt: next,
-          rowKey: `${id}:v:${String(next.length)}:${next.slice(0, 24)}`,
-        };
-      }),
-    );
+    sync_shot_frame_field(id, { video_prompt: remake_story_video_prompts[id] });
+    const rows = remake_story_rows_.value || [];
+    const row = rows.find((item) => item.id === id);
+    if (row) row.videoPrompt = remake_story_video_prompts[id];
   }
 
   function open_remake_board(board) {
@@ -3489,7 +3978,7 @@ function DownloadV2Model(props = {}) {
     const title = String((clip && clip.label) || "片段").trim() || "片段";
     stop_reverse_poll();
     reverse_task_id_.as(id);
-    reverse_title_.as(`视频反推 · ${title}`);
+    reverse_title_.as(`参考视频反推 · ${title}`);
     reverse_text_.as("");
     reverse_action_label_.as("开始反推");
     reverse_message_.as("点击「开始反推」开始拆解这一段。");
@@ -3685,20 +4174,28 @@ function DownloadV2Model(props = {}) {
       remake_message_.as("缺少视频路径，无法拉片。");
       return null;
     }
-    const mode = remake_shot_mode_.value === "plot" ? "plot" : "scene";
+    const mode = "scene";
+    remake_shot_mode_.as("scene");
     const sequence = ++remake_shots_sequence;
     remake_shot_phase_.as("shots");
     remake_shot_busy_.as(true);
     sync_remake_run_button();
-    remake_shot_message_.as(mode === "plot" ? "正在按情节拉片…" : "正在按画面拉片…");
+    remake_shot_message_.as("正在按镜头拉片…");
+    clear_story_status_map();
     Object.keys(remake_story_prompts).forEach((key) => {
       delete remake_story_prompts[key];
+    });
+    Object.keys(remake_story_prompt_dirty).forEach((key) => {
+      delete remake_story_prompt_dirty[key];
     });
     Object.keys(remake_story_video_prompts).forEach((key) => {
       delete remake_story_video_prompts[key];
     });
     Object.keys(remake_story_scripts).forEach((key) => {
       delete remake_story_scripts[key];
+    });
+    Object.keys(remake_story_script_dirty).forEach((key) => {
+      delete remake_story_script_dirty[key];
     });
     remake_story_script_.as("");
     try {
@@ -3728,6 +4225,253 @@ function DownloadV2Model(props = {}) {
       remake_shot_busy_.as(false);
       remake_shot_phase_.as("");
       sync_remake_run_button();
+    }
+  }
+
+  function selected_asset_frame_ids() {
+    const map = remake_asset_selected_map_.value || {};
+    return Object.keys(map).filter((id) => map[id]);
+  }
+
+  function apply_assets_payload(payload, { keepLocalPrompt = false } = {}) {
+    if (!payload || typeof payload !== "object") return;
+    if (Array.isArray(payload.selected_ids)) {
+      const next = {};
+      payload.selected_ids.forEach((id) => {
+        const key = String(id || "").trim();
+        if (key) next[key] = true;
+      });
+      remake_asset_selected_map_.as(next);
+    }
+    if (!keepLocalPrompt && typeof payload.prompt === "string") {
+      remake_asset_prompt_.as(payload.prompt);
+    }
+    if (Array.isArray(payload.results)) {
+      remake_asset_results_.as(
+        payload.results
+          .map((item) => {
+            const path = String((item && item.path) || "").trim();
+            if (!path) return null;
+            return {
+              path,
+              url: `${task_file_href(path, false)}&t=${Date.now()}`,
+            };
+          })
+          .filter(Boolean),
+      );
+    }
+    if (payload.message) {
+      remake_asset_message_.as(String(payload.message));
+    } else if (payload.error) {
+      remake_asset_message_.as(String(payload.error));
+    }
+    remake_asset_phase_.as(String(payload.phase || ""));
+  }
+
+  function stop_asset_watch() {
+    if (remake_asset_timer) {
+      clearTimeout(remake_asset_timer);
+      remake_asset_timer = null;
+    }
+  }
+
+  async function refresh_remake_assets(media_path) {
+    const source = String(media_path || remake_source_.value || "").trim();
+    if (!source) return null;
+    try {
+      const response = await fetch(
+        `${task_console_origin()}/api/video-remake/assets?path=${encodeURIComponent(source)}`,
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (String(remake_source_.value || "") !== source) return payload;
+      apply_assets_payload(payload);
+      if (payload && payload.status === "running") {
+        remake_asset_busy_.as(true);
+        remake_asset_phase_.as(String(payload.phase || ""));
+        stop_asset_watch();
+        remake_asset_timer = setTimeout(() => watch_remake_assets(source), 1500);
+      } else {
+        remake_asset_busy_.as(false);
+        if (payload && payload.status !== "running") {
+          remake_asset_phase_.as(String(payload.phase || ""));
+        }
+      }
+      return payload;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  async function watch_remake_assets(source) {
+    const path = String(source || remake_source_.value || "").trim();
+    if (!path) return;
+    const sequence = remake_asset_sequence;
+    const payload = await refresh_remake_assets(path);
+    if (sequence !== remake_asset_sequence) return;
+    if (payload && payload.status === "running") {
+      stop_asset_watch();
+      remake_asset_timer = setTimeout(() => watch_remake_assets(path), 1500);
+    }
+  }
+
+  function toggle_remake_asset_shot(shotId) {
+    const id = String(shotId || "").trim();
+    if (!id) return;
+    const next = { ...(remake_asset_selected_map_.value || {}) };
+    if (next[id]) delete next[id];
+    else next[id] = true;
+    remake_asset_selected_map_.as(next);
+    const count = Object.keys(next).length;
+    remake_asset_message_.as(
+      count ? `已选 ${count} 张参考图。` : "从拉片预览图里点选参考图，再反推提示词。",
+    );
+  }
+
+  function update_remake_asset_prompt(text) {
+    remake_asset_prompt_.as(String(text || ""));
+  }
+
+  async function persist_remake_asset_prompt() {
+    const source = String(remake_source_.value || "").trim();
+    if (!source) return null;
+    try {
+      const response = await fetch(`${task_console_origin()}/api/video-remake/assets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: source,
+          action: "save",
+          prompt: remake_asset_prompt_.value || "",
+          frame_ids: selected_asset_frame_ids(),
+        }),
+      });
+      return await response.json().catch(() => ({}));
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  async function run_remake_asset_prompt() {
+    const source = String(remake_source_.value || "").trim();
+    let ids = selected_asset_frame_ids();
+    if (!ids.length && remake_shot_frames.length) {
+      const auto = {};
+      ids = remake_shot_frames
+        .slice(0, 3)
+        .map((frame) => String((frame && frame.id) || "").trim())
+        .filter(Boolean);
+      ids.forEach((id) => {
+        auto[id] = true;
+      });
+      remake_asset_selected_map_.as(auto);
+    }
+    if (!source) {
+      remake_asset_message_.as("缺少视频路径，无法反推资产提示词。");
+      return null;
+    }
+    if (!ids.length) {
+      remake_asset_message_.as("请先拉片，再点「剧本/资产提示词」。");
+      return null;
+    }
+    if (remake_asset_busy_.value) return null;
+    remake_asset_sequence += 1;
+    remake_asset_busy_.as(true);
+    remake_asset_phase_.as("prompt");
+    remake_asset_message_.as(
+      `正在用 ${remake_llm_vendor(selected_prompt_llm())} · ${story_prompt_llm_label(selected_prompt_llm())} 反推资产提示词…`,
+    );
+    try {
+      const response = await fetch(`${task_console_origin()}/api/video-remake/assets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: source,
+          action: "prompt",
+          frame_ids: ids,
+          prompt_llm: selected_prompt_llm(),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || (payload && payload.ok === false && payload.status !== "running")) {
+        remake_asset_busy_.as(false);
+        remake_asset_phase_.as("");
+        remake_asset_message_.as((payload && (payload.error || payload.message)) || "反推资产提示词失败");
+        return payload;
+      }
+      apply_assets_payload(payload, { keepLocalPrompt: true });
+      if (payload && payload.status === "running") {
+        stop_asset_watch();
+        remake_asset_timer = setTimeout(() => watch_remake_assets(source), 1200);
+      } else {
+        remake_asset_busy_.as(false);
+        apply_assets_payload(payload);
+      }
+      return payload;
+    } catch (_error) {
+      remake_asset_busy_.as(false);
+      remake_asset_phase_.as("");
+      remake_asset_message_.as("任务服务没有在运行。资产准备需要本机任务页保持启动。");
+      return null;
+    }
+  }
+
+  async function run_remake_asset_generate() {
+    const source = String(remake_source_.value || "").trim();
+    const ids = selected_asset_frame_ids();
+    const prompt = String(remake_asset_prompt_.value || "").trim();
+    if (!source) {
+      remake_asset_message_.as("缺少视频路径，无法生成资产图。");
+      return null;
+    }
+    if (!ids.length) {
+      remake_asset_message_.as("请先从拉片预览图里点选至少一张参考图。");
+      return null;
+    }
+    if (!prompt) {
+      remake_asset_message_.as("请先反推或填写资产提示词。");
+      return null;
+    }
+    if (remake_asset_busy_.value) return null;
+    remake_asset_sequence += 1;
+    remake_asset_busy_.as(true);
+    remake_asset_phase_.as("generate");
+    remake_asset_message_.as(
+      `正在用 ${remake_image_model_vendor(remake_story_model_.value)} · ${story_image_label(remake_story_model_.value)} 生成资产图…`,
+    );
+    try {
+      await persist_remake_asset_prompt();
+      const response = await fetch(`${task_console_origin()}/api/video-remake/assets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: source,
+          action: "generate",
+          frame_ids: ids,
+          prompt,
+          image_model: remake_story_model_.value || "gm-3-pro-image",
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || (payload && payload.ok === false && payload.status !== "running")) {
+        remake_asset_busy_.as(false);
+        remake_asset_phase_.as("");
+        remake_asset_message_.as((payload && (payload.error || payload.message)) || "资产生图失败");
+        return payload;
+      }
+      apply_assets_payload(payload, { keepLocalPrompt: true });
+      if (payload && payload.status === "running") {
+        stop_asset_watch();
+        remake_asset_timer = setTimeout(() => watch_remake_assets(source), 1200);
+      } else {
+        remake_asset_busy_.as(false);
+        apply_assets_payload(payload, { keepLocalPrompt: true });
+      }
+      return payload;
+    } catch (_error) {
+      remake_asset_busy_.as(false);
+      remake_asset_phase_.as("");
+      remake_asset_message_.as("任务服务没有在运行。资产准备需要本机任务页保持启动。");
+      return null;
     }
   }
 
@@ -3860,6 +4604,12 @@ function DownloadV2Model(props = {}) {
     }
     set_story_busy(target, "story-script");
     sync_remake_run_button();
+    if (target) delete remake_story_script_dirty[target];
+    else {
+      Object.keys(remake_story_script_dirty).forEach((key) => {
+        delete remake_story_script_dirty[key];
+      });
+    }
     const llm_label = story_prompt_llm_label(selected_prompt_llm());
     const writing_note = target
       ? `正在用 ${llm_label} 写第 ${target} 镜分镜脚本…`
@@ -3923,6 +4673,13 @@ function DownloadV2Model(props = {}) {
     }
     set_story_busy(target, "story-prompt");
     sync_remake_run_button();
+    // 主动写提示词时允许服务端结果覆盖本地手改。
+    if (target) delete remake_story_prompt_dirty[target];
+    else {
+      Object.keys(remake_story_prompt_dirty).forEach((key) => {
+        delete remake_story_prompt_dirty[key];
+      });
+    }
     const llm_label = story_prompt_llm_label(selected_prompt_llm());
     const writing_note = target
       ? `正在用 ${llm_label} 写第 ${target} 镜提示词…`
@@ -3964,7 +4721,7 @@ function DownloadV2Model(props = {}) {
     } catch (_error) {
       clear_story_busy(target, "story-prompt");
       sync_remake_run_button();
-      set_story_row_status(target || "", "任务服务没有在运行。写提示词需要本机任务页保持启动。");
+      set_story_row_status(target || "", "任务服务没有在运行。写中文提示词需要本机任务页保持启动。");
       show_remake_shots(remake_shot_frames, remake_shot_id_.value);
       return null;
     }
@@ -3977,21 +4734,40 @@ function DownloadV2Model(props = {}) {
     if (story_busy_phase(target)) return null;
     set_story_busy(target, "story");
     sync_remake_run_button();
-    const draft = String(remake_story_prompts[target] || "").trim();
+    // 以文本框现值为准并写回 frames，避免 show_remake_shots 用旧稿覆盖。
+    const draft = String(
+      commit_story_prompt_draft(target, read_story_prompt_draft(target)) || "",
+    ).trim();
     const picked = String(remake_story_model_.value || "").trim();
     const image_model =
-      picked === "seedream"
-        ? "seedream"
-        : picked === "mj-img" || picked === "mj"
-          ? "mj-img"
-          : picked === "mu-image" || picked === "muse-image"
-            ? "mu-image"
-            : "gt-image";
+      picked === "joy-gemini" ||
+      picked === "joy" ||
+      picked === "gemini-3-pro-image-preview"
+        ? "joy-gemini"
+        : picked === "joy-gpt-image" ||
+            picked === "joy-gpt" ||
+            picked === "gpt-image-2-joybuilder"
+          ? "joy-gpt-image"
+          : picked === "gm-3-pro-image" ||
+              picked === "gm3-pro-image" ||
+              picked === "gemini-3-pro-image"
+            ? "gm-3-pro-image"
+            : picked === "seedream"
+              ? "seedream"
+              : picked === "mj-img" || picked === "mj"
+                ? "mj-img"
+                : picked === "mu-image" || picked === "muse-image"
+                  ? "mu-image"
+                  : picked === "gt-image" ||
+                      picked === "gt-image-2" ||
+                      picked === "gpt-image-2"
+                    ? "gt-image"
+                    : "gm-3-pro-image";
     set_story_row_status(
       target,
       is_weak_story_prompt(draft)
-        ? `正在用 ${story_prompt_llm_label(selected_prompt_llm())} 写第 ${target} 镜专业提示词，再生成…`
-        : `正在用 ${story_image_label(image_model)} 生成第 ${target} 镜…`,
+        ? `正在用 ${remake_llm_vendor(selected_prompt_llm())} · ${story_prompt_llm_label(selected_prompt_llm())} 写第 ${target} 镜专业提示词，再生成…`
+        : `正在用 ${remake_image_model_vendor(image_model)} · ${story_image_label(image_model)} 生成第 ${target} 镜…`,
     );
     show_remake_shots(remake_shot_frames, remake_shot_id_.value);
     try {
@@ -4122,6 +4898,14 @@ function DownloadV2Model(props = {}) {
     return media_work_page_href("/analyze", options);
   }
 
+  function canvas_page_href(options = {}) {
+    return media_work_page_href("/canvas", options);
+  }
+
+  function open_canvas_window(options = {}) {
+    return open_work_window(canvas_page_href(options));
+  }
+
   function seed_auth_for_new_tab() {
     const key = "vf-auth-user";
     try {
@@ -4172,6 +4956,11 @@ function DownloadV2Model(props = {}) {
     const same = remake_task_id_.value === id;
     remake_task_id_.as(id);
     remake_source_.as(media_path);
+    if (media_path) {
+      remake_url_.as(`${task_file_href(media_path, false)}&t=${Date.now()}`);
+    } else {
+      remake_url_.as("");
+    }
     remake_page_label_.as(page_label);
     remake_title_.as(title);
     if (typeof document !== "undefined") {
@@ -4180,25 +4969,40 @@ function DownloadV2Model(props = {}) {
     }
     if (!same) {
       remake_fill_from_reverse = false;
-      remake_reverse_label_.as("视频反推");
+      remake_reverse_label_.as("参考视频反推");
       remake_image_file = null;
       remake_image_name_.as("可以不选参考图");
       remake_shot_mode_.as("scene");
       remake_cut_step_.as(5);
       remake_cuts_.as([]);
       remake_cut_message_.as("按 5 秒、10 秒或 15 秒切开后，每一段可以预览。");
+      stop_asset_watch();
+      remake_asset_sequence += 1;
+      remake_asset_selected_map_.as({});
+      remake_asset_prompt_.as("");
+      remake_asset_message_.as("从拉片预览图里点选参考图，再反推提示词。");
+      remake_asset_busy_.as(false);
+      remake_asset_phase_.as("");
+      remake_asset_results_.as([]);
       remake_shot_busy_.as(false);
       remake_shot_phase_.as("");
       remake_story_busy_map_.as({});
+      clear_story_status_map();
       clear_remake_story_frame_refs();
       Object.keys(remake_story_prompts).forEach((key) => {
         delete remake_story_prompts[key];
+      });
+      Object.keys(remake_story_prompt_dirty).forEach((key) => {
+        delete remake_story_prompt_dirty[key];
       });
       Object.keys(remake_story_video_prompts).forEach((key) => {
         delete remake_story_video_prompts[key];
       });
       Object.keys(remake_story_scripts).forEach((key) => {
         delete remake_story_scripts[key];
+      });
+      Object.keys(remake_story_script_dirty).forEach((key) => {
+        delete remake_story_script_dirty[key];
       });
       remake_story_script_.as("");
       remake_reference_.as({ source: true, white: true, whiteReady: false, model: "mu-video" });
@@ -4209,10 +5013,17 @@ function DownloadV2Model(props = {}) {
       remake_prompt_.as("");
       remake_note_.as("");
       ui.input_remake_note$.setValue("", { silence: true });
+      canvas_graph_booted = false;
+      canvas_nodes_.as([]);
+      canvas_edges_.as([]);
     }
     const show_cuts = options.showCuts !== false;
     const show_reverse = options.showReverse !== false;
     const show_storyboard = options.showStoryboard !== false;
+    const show_shots =
+      options.showShots !== undefined
+        ? Boolean(options.showShots)
+        : show_storyboard;
     const ready = normalize_download_status(status) === "done" && Boolean(media_path);
     if (normalize_download_status(status) !== "done") {
       remake_message_.as("请等这条任务下载完成后再复刻。");
@@ -4234,7 +5045,7 @@ function DownloadV2Model(props = {}) {
     }
     ui.btn_remake_download$.disable();
     refresh_remake_white(media_path);
-    if (show_storyboard) {
+    if (show_shots) {
       refresh_remake_shots(media_path);
     } else {
       remake_shots_.as([]);
@@ -4244,10 +5055,19 @@ function DownloadV2Model(props = {}) {
     if (!show_cuts) {
       remake_cuts_.as([]);
       remake_cut_message_.as("");
+      stop_asset_watch();
+      remake_asset_selected_map_.as({});
+      remake_asset_prompt_.as("");
+      remake_asset_message_.as("");
+      remake_asset_busy_.as(false);
+      remake_asset_phase_.as("");
+      remake_asset_results_.as([]);
     } else {
       refresh_remake_cuts(media_path);
+      refresh_remake_assets(media_path);
     }
     refresh_remake_story_refs(media_path);
+    sync_canvas_video_node();
     if (!ready) return true;
     const sequence = ++remake_sequence;
     refresh_remake(sequence, id).then((payload) => {
@@ -4271,7 +5091,520 @@ function DownloadV2Model(props = {}) {
   }
 
   function open_analyze(task) {
-    return open_named_work(task, open_analyze_window, "视频重绘");
+    return open_named_work(task, open_analyze_window, "视频拆解");
+  }
+
+  function patch_canvas_node(nodeId, patch) {
+    canvas_nodes_.as(
+      upsert_canvas_node(canvas_nodes_.value, {
+        id: nodeId,
+        ...(canvas_nodes_.value || []).find((item) => item && item.id === nodeId),
+        ...patch,
+        id: nodeId,
+      }),
+    );
+    if (canvas_stage_api) canvas_stage_api.refresh();
+  }
+
+  function boot_default_canvas_graph(force = false) {
+    const path = String(remake_source_.value || "").trim();
+    const title = String(remake_title_.value || "参考视频").trim() || "参考视频";
+    const url = path ? `${task_file_href(path, false)}&t=${Date.now()}` : "";
+    const has_nodes = (canvas_nodes_.value || []).length > 0;
+    if (!force && canvas_graph_booted && has_nodes) {
+      canvas_nodes_.as(
+        ensure_video_node(canvas_nodes_.value, { url, path, title }),
+      );
+      if (canvas_stage_api) canvas_stage_api.refresh();
+      return;
+    }
+    const graph = build_default_canvas_graph({ url, path, title });
+    canvas_nodes_.as(graph.nodes);
+    canvas_edges_.as(graph.edges);
+    canvas_graph_booted = true;
+    if (canvas_stage_api) canvas_stage_api.refresh();
+  }
+
+  function sync_canvas_video_node() {
+    boot_default_canvas_graph(false);
+  }
+
+  function push_canvas_reverse_node(text) {
+    const body = String(text || "").trim();
+    if (!body) return;
+    patch_canvas_node("reverse-main", {
+      type: "reverse",
+      title: "视频反推",
+      body,
+      status: "idle",
+      statusText: "",
+    });
+  }
+
+  function ensure_canvas_asset_selection(fromNode) {
+    if (selected_asset_frame_ids().length) return selected_asset_frame_ids();
+    const upstream = get_upstream_nodes(
+      canvas_nodes_.value,
+      canvas_edges_.value,
+      fromNode,
+    );
+    const images = [];
+    upstream.forEach((node) => {
+      collect_node_images(node).forEach((item) => images.push(item));
+    });
+    const auto = {};
+    const ids = [];
+    images.slice(0, 3).forEach((item) => {
+      const id = String(item.id || "").trim();
+      if (!id) return;
+      auto[id] = true;
+      ids.push(id);
+    });
+    if (ids.length) {
+      remake_asset_selected_map_.as(auto);
+      return ids;
+    }
+    const frames = remake_shots_.value || remake_shot_frames || [];
+    frames.slice(0, 3).forEach((frame) => {
+      const id = String((frame && frame.id) || "").trim();
+      if (!id) return;
+      auto[id] = true;
+      ids.push(id);
+    });
+    remake_asset_selected_map_.as(auto);
+    return ids;
+  }
+
+  function wait_until(check, { timeoutMs = 12 * 60 * 1000, intervalMs = 1200 } = {}) {
+    const started = Date.now();
+    return new Promise((resolve) => {
+      const tick = () => {
+        let ready = false;
+        try {
+          ready = Boolean(check());
+        } catch (_error) {
+          ready = false;
+        }
+        if (ready) {
+          resolve(true);
+          return;
+        }
+        if (Date.now() - started >= timeoutMs) {
+          resolve(false);
+          return;
+        }
+        window.setTimeout(tick, intervalMs);
+      };
+      tick();
+    });
+  }
+
+  function mount_canvas_stage(root) {
+    if (!root) return null;
+    if (canvas_stage_api) {
+      canvas_stage_api.destroy();
+      canvas_stage_api = null;
+    }
+    boot_default_canvas_graph(false);
+    canvas_stage_api = mount_canvas_world(root, {
+      getNodes: () => canvas_nodes_.value || [],
+      setNodes: (nodes) => {
+        canvas_nodes_.as(Array.isArray(nodes) ? nodes : []);
+      },
+      getEdges: () => canvas_edges_.value || [],
+      setEdges: (edges) => {
+        canvas_edges_.as(Array.isArray(edges) ? edges : []);
+      },
+      getView: () => canvas_view_.value || { x: 24, y: 16, zoom: 0.85 },
+      setView: (view) => {
+        canvas_view_.as(view || { x: 24, y: 16, zoom: 0.85 });
+      },
+      onSelect: (id) => {
+        canvas_selected_id_.as(String(id || ""));
+      },
+      onAction: (nodeId, type) => {
+        run_canvas_node_action(nodeId, type);
+      },
+    });
+    canvas_message_.as(
+      "工作流画布：拖节点标题移动，从输出圆点拖到输入圆点连线，节点内点运行。",
+    );
+    return canvas_stage_api;
+  }
+
+  function unmount_canvas_stage() {
+    if (canvas_stage_api) {
+      canvas_stage_api.destroy();
+      canvas_stage_api = null;
+    }
+  }
+
+  function add_canvas_node_of_type(type) {
+    const kind = String(type || "").trim();
+    if (!CANVAS_ADDABLE_TYPES.includes(kind)) return null;
+    const meta = CANVAS_NODE_TYPES[kind] || CANVAS_NODE_TYPES.note;
+    const count = (canvas_nodes_.value || []).length;
+    const node = create_canvas_node({
+      type: kind,
+      title: meta.label,
+      x: 120 + (count % 5) * 36,
+      y: 80 + Math.floor(count / 5) * 36,
+    });
+    canvas_nodes_.as(upsert_canvas_node(canvas_nodes_.value, node));
+    if (canvas_stage_api) canvas_stage_api.refresh();
+    canvas_message_.as(`已添加「${meta.label}」节点，可拖线接到工作流。`);
+    return node;
+  }
+
+  function add_canvas_note() {
+    return add_canvas_node_of_type("note");
+  }
+
+  async function run_canvas_node_action(nodeId, type) {
+    const id = String(nodeId || "").trim();
+    const kind = String(type || "").trim();
+    if (!id || !kind) return null;
+    if (kind === "reverse") return run_canvas_reverse(id);
+    if (kind === "frame") return run_canvas_shots(id);
+    if (kind === "script") return run_canvas_script(id);
+    if (kind === "image") return run_canvas_image(id);
+    if (kind === "videoGen") return run_canvas_video(id);
+    return null;
+  }
+
+  async function run_canvas_reverse(nodeId = "reverse-main") {
+    const target = String(nodeId || "reverse-main");
+    patch_canvas_node(target, {
+      type: "reverse",
+      status: "running",
+      statusText: "反推中",
+    });
+    canvas_message_.as("正在按 video-analysis skill 反推…");
+    const existing = String(reverse_text_.value || "").trim();
+    if (existing) {
+      patch_canvas_node(target, { body: existing });
+    }
+    const payload = await run_remake_reverse();
+    if (!payload || payload.ok === false || payload.status === "error") {
+      const err =
+        (payload && (payload.error || payload.message)) ||
+        remake_message_.value ||
+        "反推失败";
+      patch_canvas_node(target, { status: "error", statusText: err });
+      canvas_message_.as(err);
+      return payload;
+    }
+    if (payload.status === "ready") {
+      const text = String(payload.text || reverse_text_.value || "").trim();
+      patch_canvas_node(target, {
+        body: text,
+        status: "idle",
+        statusText: "",
+      });
+      canvas_message_.as(text ? "反推完成，已写入节点。" : "反推完成，但没有正文。");
+      return payload;
+    }
+    canvas_message_.as("反推进行中…");
+    const ok = await wait_until(
+      () =>
+        Boolean(String(reverse_text_.value || "").trim()) &&
+        !remake_shot_busy_.value,
+    );
+    const text = String(reverse_text_.value || "").trim();
+    if (ok && text) {
+      patch_canvas_node(target, { body: text, status: "idle", statusText: "" });
+      canvas_message_.as("反推完成，已写入节点。");
+    } else {
+      patch_canvas_node(target, {
+        status: "error",
+        statusText: remake_message_.value || "反推超时",
+      });
+      canvas_message_.as(remake_message_.value || "反推超时或未返回正文。");
+    }
+    return payload;
+  }
+
+  async function run_canvas_shots(nodeId = "frame-main") {
+    const target = String(nodeId || "frame-main");
+    patch_canvas_node(target, {
+      type: "frame",
+      status: "running",
+      statusText: "拉片中",
+    });
+    canvas_message_.as("正在拉片…");
+    const payload = await run_remake_shots();
+    const frames = remake_shots_.value || [];
+    if (!frames.length) {
+      const err = remake_shot_message_.value || "拉片没有结果。";
+      patch_canvas_node(target, { status: "error", statusText: err });
+      canvas_message_.as(err);
+      return payload;
+    }
+    const thumbs = frames.slice(0, 12).map((frame) => ({
+      id: frame.id,
+      url: frame.url,
+      path: frame.path,
+    }));
+    patch_canvas_node(target, {
+      thumbs,
+      url: thumbs[0]?.url || "",
+      path: thumbs[0]?.path || "",
+      status: "idle",
+      statusText: "",
+    });
+    canvas_message_.as(`已拉 ${frames.length} 个关键帧到节点。`);
+    return payload;
+  }
+
+  async function run_canvas_script(nodeId = "script-main") {
+    const target = String(nodeId || "script-main");
+    patch_canvas_node(target, {
+      type: "script",
+      status: "running",
+      statusText: "写剧本",
+    });
+    canvas_message_.as("正在生成剧本…");
+    const upstream = get_upstream_nodes(
+      canvas_nodes_.value,
+      canvas_edges_.value,
+      target,
+    );
+    const from_reverse = upstream
+      .map((node) => collect_node_text(node))
+      .find((text) => text);
+    const source = String(remake_source_.value || "").trim();
+    if (!source && !from_reverse) {
+      patch_canvas_node(target, {
+        status: "error",
+        statusText: "缺少视频或上游反推",
+      });
+      canvas_message_.as("缺少视频路径，且没有连入反推文本。");
+      return null;
+    }
+    if (from_reverse && !source) {
+      patch_canvas_node(target, {
+        body: from_reverse,
+        status: "idle",
+        statusText: "",
+      });
+      canvas_message_.as("已用上游反推文本作为剧本草稿。");
+      return { ok: true, script: from_reverse };
+    }
+    try {
+      const response = await fetch(`${task_console_origin()}/api/canvas/script`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: source,
+          prompt_llm: selected_prompt_llm(),
+          title: remake_title_.value || "",
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload || payload.ok === false) {
+        const err =
+          (payload && (payload.error || payload.message)) || "剧本生成失败";
+        // 上游反推可兜底
+        if (from_reverse) {
+          patch_canvas_node(target, {
+            body: from_reverse,
+            status: "idle",
+            statusText: "",
+          });
+          canvas_message_.as("接口未返回剧本，已用上游反推作草本。");
+          return { ok: true, script: from_reverse };
+        }
+        patch_canvas_node(target, { status: "error", statusText: err });
+        canvas_message_.as(err);
+        return payload;
+      }
+      const text = String(payload.script || payload.text || from_reverse || "").trim();
+      patch_canvas_node(target, {
+        body: text,
+        status: "idle",
+        statusText: "",
+      });
+      canvas_message_.as(payload.message || "剧本已写入节点，可直接改。");
+      return payload;
+    } catch (_error) {
+      if (from_reverse) {
+        patch_canvas_node(target, {
+          body: from_reverse,
+          status: "idle",
+          statusText: "",
+        });
+        canvas_message_.as("服务不可用，已用上游反推作草本。");
+        return { ok: true, script: from_reverse };
+      }
+      patch_canvas_node(target, {
+        status: "error",
+        statusText: "服务未运行",
+      });
+      canvas_message_.as("任务服务没有在运行，无法生成剧本。");
+      return null;
+    }
+  }
+
+  async function run_canvas_image(nodeId = "image-main") {
+    const target = String(nodeId || "image-main");
+    patch_canvas_node(target, {
+      type: "image",
+      status: "running",
+      statusText: "生图中",
+    });
+    canvas_message_.as("正在用当前生图模型生成图片…");
+    const upstream = get_upstream_nodes(
+      canvas_nodes_.value,
+      canvas_edges_.value,
+      target,
+    );
+    const prompt_from_up = upstream
+      .map((node) => collect_node_text(node))
+      .find((text) => text);
+    if (prompt_from_up) {
+      remake_asset_prompt_.as(prompt_from_up);
+    }
+    let frames = remake_shots_.value || [];
+    const up_images = [];
+    upstream.forEach((node) => {
+      collect_node_images(node).forEach((item) => up_images.push(item));
+    });
+    if (!frames.length && !up_images.length) {
+      await run_remake_shots();
+      frames = remake_shots_.value || [];
+    }
+    const ids = ensure_canvas_asset_selection(target);
+    if (!ids.length && up_images.length) {
+      // 只有路径没有 shot id 时，尝试用 remake shots 已有 id
+      ensure_canvas_asset_selection(target);
+    }
+    if (!selected_asset_frame_ids().length) {
+      patch_canvas_node(target, {
+        status: "error",
+        statusText: "请先拉片并连接关键帧",
+      });
+      canvas_message_.as("请先在关键帧节点拉片，并连线到生图节点。");
+      return null;
+    }
+    if (!String(remake_asset_prompt_.value || "").trim()) {
+      canvas_message_.as("先反推资产提示词…");
+      await run_remake_asset_prompt();
+      await wait_until(
+        () =>
+          Boolean(String(remake_asset_prompt_.value || "").trim()) &&
+          !remake_asset_busy_.value,
+        { timeoutMs: 6 * 60 * 1000 },
+      );
+    }
+    if (!String(remake_asset_prompt_.value || "").trim()) {
+      const err = remake_asset_message_.value || "资产提示词为空";
+      patch_canvas_node(target, { status: "error", statusText: err });
+      canvas_message_.as(err);
+      return null;
+    }
+    const payload = await run_remake_asset_generate();
+    if (payload && payload.status === "running") {
+      canvas_message_.as("生图进行中…");
+      await wait_until(() => !remake_asset_busy_.value, {
+        timeoutMs: 10 * 60 * 1000,
+      });
+    }
+    const results = remake_asset_results_.value || [];
+    if (results.length) {
+      const first = results[0];
+      patch_canvas_node(target, {
+        url: first.url,
+        path: first.path,
+        thumbs: results.slice(0, 6).map((item, index) => ({
+          id: `gen-${index + 1}`,
+          url: item.url,
+          path: item.path,
+        })),
+        status: "idle",
+        statusText: "",
+      });
+      canvas_message_.as(`已生成 ${results.length} 张图，结果写入生图节点。`);
+    } else {
+      const err = remake_asset_message_.value || "生图未返回结果";
+      patch_canvas_node(target, { status: "error", statusText: err });
+      canvas_message_.as(err);
+    }
+    return payload;
+  }
+
+  async function run_canvas_video(nodeId = "videogen-main") {
+    const target = String(nodeId || "videogen-main");
+    const id = String(remake_task_id_.value || "").trim();
+    const path = String(remake_source_.value || "").trim();
+    const title = String(remake_title_.value || "").trim();
+    patch_canvas_node(target, {
+      type: "videoGen",
+      status: "running",
+      statusText: "打开复刻",
+    });
+    canvas_message_.as(
+      `用当前视频模型 ${remake_model_summary("video")} 打开复刻页生成（参考已连入的生图）。`,
+    );
+    open_remake_window({ id, path, title });
+    window.setTimeout(() => {
+      patch_canvas_node(target, { status: "idle", statusText: "" });
+    }, 800);
+    return true;
+  }
+
+  async function open_canvas(task) {
+    const raw = task_snapshot(task);
+    const id = String((raw && raw.id) || "").trim();
+    const title = String((raw && (raw.name || raw.title)) || "无限画布").trim();
+    let media_path = task_media_path(raw);
+    if (!media_path) {
+      try {
+        const resolved = await resolve_task_media_path(task, raw);
+        media_path = String((resolved && resolved.path) || "").trim();
+      } catch (_error) {
+        media_path = "";
+      }
+    }
+    if (!id && !media_path) {
+      window.alert("缺少任务信息，无法打开无限画布。");
+      return null;
+    }
+    if (!media_path) {
+      window.alert("这条任务还没有可打开的本地视频。请先等下载完成。");
+      return null;
+    }
+    try {
+      const response = await fetch(`${task_console_origin()}/api/canvas/open`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, path: media_path, title }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || (payload && payload.ok === false)) {
+        window.alert(
+          (payload && (payload.error || payload.message)) ||
+            "无法启动 infinite-canvas",
+        );
+        return payload;
+      }
+      const url = String(
+        (payload && payload.url) || "http://127.0.0.1:17371/canvas?mode=new",
+      ).trim();
+      seed_auth_for_new_tab();
+      window.open(url, "_blank");
+      const note = String((payload && (payload.message || payload.warning)) || "").trim();
+      if (note && window.DLUtils && DLUtils.toast) {
+        DLUtils.toast(note);
+      } else if (payload && payload.starting) {
+        window.alert(
+          "正在启动 infinite-canvas，请稍等新标签加载完成。",
+        );
+      }
+      return payload;
+    } catch (_error) {
+      window.alert("任务服务没有在运行，无法打开 infinite-canvas。");
+      return null;
+    }
   }
 
   function boot_remake_from_query(query = {}) {
@@ -4281,6 +5614,8 @@ function DownloadV2Model(props = {}) {
     const show_cuts = query.showCuts !== false;
     const show_reverse = query.showReverse !== false;
     const show_storyboard = query.showStoryboard !== false;
+    const show_shots =
+      query.showShots !== undefined ? Boolean(query.showShots) : show_storyboard;
     const title =
       String(query.title || page_label || "视频复刻").trim() || "视频复刻";
     if (!id && !path) {
@@ -4305,6 +5640,7 @@ function DownloadV2Model(props = {}) {
         pageLabel: page_label,
         showCuts: show_cuts,
         showReverse: show_reverse,
+        showShots: show_shots,
         showStoryboard: show_storyboard,
       });
     }
@@ -4330,6 +5666,7 @@ function DownloadV2Model(props = {}) {
           pageLabel: page_label,
           showCuts: show_cuts,
           showReverse: show_reverse,
+          showShots: show_shots,
           showStoryboard: show_storyboard,
         });
       });
@@ -4342,6 +5679,7 @@ function DownloadV2Model(props = {}) {
       pageLabel: page_label,
       showCuts: show_cuts,
       showReverse: show_reverse,
+      showShots: show_shots,
       showStoryboard: show_storyboard,
     });
   }
@@ -4371,11 +5709,17 @@ function DownloadV2Model(props = {}) {
       Object.keys(remake_story_prompts).forEach((key) => {
         delete remake_story_prompts[key];
       });
+      Object.keys(remake_story_prompt_dirty).forEach((key) => {
+        delete remake_story_prompt_dirty[key];
+      });
       Object.keys(remake_story_video_prompts).forEach((key) => {
         delete remake_story_video_prompts[key];
       });
       Object.keys(remake_story_scripts).forEach((key) => {
         delete remake_story_scripts[key];
+      });
+      Object.keys(remake_story_script_dirty).forEach((key) => {
+        delete remake_story_script_dirty[key];
       });
       remake_story_script_.as("");
       remake_shot_id_.as("");
@@ -4391,7 +5735,7 @@ function DownloadV2Model(props = {}) {
     } finally {
       remake_shot_busy_.as(false);
       remake_shot_phase_.as("");
-      remake_reverse_label_.as("视频反推");
+      remake_reverse_label_.as("参考视频反推");
       sync_remake_run_button();
     }
   }
@@ -4405,32 +5749,30 @@ function DownloadV2Model(props = {}) {
     remake_shot_busy_.as(true);
     remake_shot_phase_.as("reverse");
     remake_error_.as("");
-    remake_shot_message_.as("正在拆镜头（不看图写提示词）…");
-    remake_message_.as("正在拆镜头（不看图写提示词）…");
+    const note = "正在参考视频反推（整段视频理解）…";
+    remake_shot_message_.as(note);
+    remake_message_.as(note);
     sync_remake_run_button();
-    // 复刻反推只拆镜头/声音，不走 VLM 写提示词。
-    reverse_vlm_.as(false);
-    reverse_vlm_frames_.as("3");
     try {
       const payload = await begin_reverse(id, source, true);
       if (!payload || payload.ok === false || payload.status === "error") {
         remake_fill_from_reverse = false;
-        remake_reverse_label_.as("视频反推");
+        remake_reverse_label_.as("参考视频反推");
         remake_shot_busy_.as(false);
         remake_shot_phase_.as("");
         remake_shot_message_.as(
-          (payload && (payload.error || payload.message)) || "视频反推失败",
+          (payload && (payload.error || payload.message)) || "参考视频反推失败",
         );
         sync_remake_run_button();
       }
       return payload;
     } catch (_error) {
       remake_fill_from_reverse = false;
-      remake_reverse_label_.as("视频反推");
+      remake_reverse_label_.as("参考视频反推");
       remake_shot_busy_.as(false);
       remake_shot_phase_.as("");
-      remake_shot_message_.as("任务服务没有在运行。视频反推需要本机任务页保持启动。");
-      remake_message_.as("任务服务没有在运行。视频反推需要本机任务页保持启动。");
+      remake_shot_message_.as("任务服务没有在运行。参考视频反推需要本机任务页保持启动。");
+      remake_message_.as("任务服务没有在运行。参考视频反推需要本机任务页保持启动。");
       sync_remake_run_button();
       return null;
     }
@@ -5019,6 +6361,25 @@ function DownloadV2Model(props = {}) {
     runWhiteModel: run_white_model,
     openRemake: open_remake,
     openAnalyze: open_analyze,
+    openCanvas: open_canvas,
+    mountCanvasStage: mount_canvas_stage,
+    unmountCanvasStage: unmount_canvas_stage,
+    syncCanvasVideoNode: sync_canvas_video_node,
+    bootDefaultCanvasGraph: boot_default_canvas_graph,
+    addCanvasNote: add_canvas_note,
+    addCanvasNode: add_canvas_node_of_type,
+    runCanvasNodeAction: run_canvas_node_action,
+    runCanvasReverse: run_canvas_reverse,
+    runCanvasShots: run_canvas_shots,
+    runCanvasScript: run_canvas_script,
+    runCanvasImage: run_canvas_image,
+    runCanvasVideo: run_canvas_video,
+    canvasAddableTypes() {
+      return CANVAS_ADDABLE_TYPES.slice();
+    },
+    canvasNodeTypeLabel(type) {
+      return (CANVAS_NODE_TYPES[type] && CANVAS_NODE_TYPES[type].label) || type;
+    },
     bootRemakeFromQuery: boot_remake_from_query,
     remakePageHref: remake_page_href,
     previewRemakePrompt: run_remake_reverse,
@@ -5082,6 +6443,27 @@ function DownloadV2Model(props = {}) {
     pickRemakePromptLlm(value) {
       return pick_remake_prompt_llm(value);
     },
+    openRemakeModelPicker(kindOrKinds) {
+      return open_remake_model_picker(kindOrKinds);
+    },
+    pickRemakeModelFromPicker(kind, modelId) {
+      return pick_remake_model_from_picker(kind, modelId);
+    },
+    remakeModelSummary(kind) {
+      return remake_model_summary(kind);
+    },
+    remakeModelPickerGroups() {
+      return remake_model_picker_groups();
+    },
+    remakeModelPickerSelected() {
+      return remake_model_picker_selected();
+    },
+    remakeModelPickerSections() {
+      return remake_model_picker_sections();
+    },
+    remakeModelSelectedId(kind) {
+      return remake_model_selected_id(kind);
+    },
     toggleRemakeStoryRef(refId) {
       return toggle_remake_story_ref(refId);
     },
@@ -5091,14 +6473,26 @@ function DownloadV2Model(props = {}) {
     toggleRemakeStoryResultRef(shotId) {
       return toggle_remake_story_result_ref(shotId);
     },
-    uploadRemakeStoryRefs(fileList) {
-      return upload_remake_story_refs(fileList);
+    uploadRemakeStoryRefs(fileList, kind) {
+      return upload_remake_story_refs(fileList, kind);
     },
     removeRemakeStoryRef(refId) {
       return remove_remake_story_ref(refId);
     },
     runRemakeShots() {
       return run_remake_shots();
+    },
+    toggleRemakeAssetShot(shotId) {
+      return toggle_remake_asset_shot(shotId);
+    },
+    updateRemakeAssetPrompt(text) {
+      return update_remake_asset_prompt(text);
+    },
+    runRemakeAssetPrompt() {
+      return run_remake_asset_prompt();
+    },
+    runRemakeAssetGenerate() {
+      return run_remake_asset_generate();
     },
     runRemakeStoryboard(shotId) {
       return run_remake_storyboard(shotId);
@@ -5120,6 +6514,15 @@ function DownloadV2Model(props = {}) {
     },
     updateRemakeStoryScript(shotId, script) {
       return update_remake_story_script(shotId, script);
+    },
+    storyPromptCached(shotId) {
+      return story_prompt_cached(shotId);
+    },
+    storyScriptCached(shotId) {
+      return story_script_cached(shotId);
+    },
+    scheduleStoryBoxFill() {
+      return schedule_story_box_fill();
     },
     openRemakeBoard(board) {
       return open_remake_board(board);
@@ -5234,6 +6637,8 @@ function DownloadV2Model(props = {}) {
     remake_page_label: remake_page_label_,
     remake_title: remake_title_,
     remake_message: remake_message_,
+    remake_task_id: remake_task_id_,
+    remake_source: remake_source_,
     remake_url: remake_url_,
     remake_progress: remake_progress_,
     remake_reference: remake_reference_,
@@ -5241,13 +6646,55 @@ function DownloadV2Model(props = {}) {
     remake_shots: remake_shots_,
     remake_story_rows: remake_story_rows_,
     remake_story_busy_map: remake_story_busy_map_,
+    remake_story_status_map: remake_story_status_map_,
     remake_board_preview: remake_board_preview_,
     remake_shot_mode: remake_shot_mode_,
     remake_cut_step: remake_cut_step_,
     remake_cut_busy: remake_cut_busy_,
     remake_cuts: remake_cuts_,
     remake_cut_message: remake_cut_message_,
+    remake_asset_selected_map: remake_asset_selected_map_,
+    remake_asset_prompt: remake_asset_prompt_,
+    remake_asset_message: remake_asset_message_,
+    remake_asset_busy: remake_asset_busy_,
+    remake_asset_phase: remake_asset_phase_,
+    remake_asset_results: remake_asset_results_,
     remake_story_model: remake_story_model_,
+    remake_model_picker_kind: remake_model_picker_kind_,
+    remake_model_picker_kinds: remake_model_picker_kinds_,
+    remake_model_picker_title: remake_model_picker_title_,
+    remake_model_picker_groups: computed(remake_model_picker_kind_, () =>
+      remake_model_picker_groups(),
+    ),
+    remake_model_picker_sections: computed(remake_model_picker_kinds_, () =>
+      remake_model_picker_sections(),
+    ),
+    remake_model_picker_selected: combine(
+      {
+        kind: remake_model_picker_kind_,
+        video: remake_reference_,
+        image: remake_story_model_,
+        llm: remake_prompt_llm_,
+      },
+      () => remake_model_picker_selected(),
+    ),
+    remake_model_picker_selected_map: combine(
+      {
+        video: remake_reference_,
+        image: remake_story_model_,
+        llm: remake_prompt_llm_,
+      },
+      () => remake_model_picker_selected_map(),
+    ),
+    remake_video_model_summary: computed(remake_reference_, () =>
+      remake_model_summary("video"),
+    ),
+    remake_image_model_summary: computed(remake_story_model_, () =>
+      remake_model_summary("image"),
+    ),
+    remake_llm_model_summary: computed(remake_prompt_llm_, () =>
+      remake_model_summary("llm"),
+    ),
     remake_prompt_llm: remake_prompt_llm_,
     remake_story_refs: remake_story_refs_,
     remake_story_script: remake_story_script_,
@@ -5256,6 +6703,11 @@ function DownloadV2Model(props = {}) {
     remake_shot_busy: remake_shot_busy_,
     remake_shot_phase: remake_shot_phase_,
     remake_prompt: remake_prompt_,
+    canvas_nodes: canvas_nodes_,
+    canvas_edges: canvas_edges_,
+    canvas_view: canvas_view_,
+    canvas_message: canvas_message_,
+    canvas_selected_id: canvas_selected_id_,
     file_url: file_url_,
     file_url_title: file_url_title_,
     create_task_text: create_task_text_,
@@ -5345,6 +6797,9 @@ function DownloadV2Model(props = {}) {
     stop_white_model_poll();
     stop_reverse_poll();
     stop_audio_poll();
+    stop_asset_watch();
+    unmount_canvas_stage();
+    remake_asset_sequence += 1;
     request_sequence += 1;
     loading_.as(false);
     disposables.splice(0).forEach((unlisten) => {

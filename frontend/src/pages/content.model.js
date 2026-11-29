@@ -405,7 +405,7 @@ function ContentViewModel(props) {
   const transcript_busy_ = ref(false);
   const transcript_content_id_ = ref("");
   const reverse_jobs_ = refobj({});
-  const reverse_title_ = ref("视频反推");
+  const reverse_title_ = ref("参考视频反推");
   const reverse_action_label_ = ref("开始反推");
   const reverse_text_ = ref("");
   const reverse_message_ = ref("");
@@ -448,7 +448,7 @@ function ContentViewModel(props) {
   const remake_story_model_ = ref("gt-image");
   const remake_story_use_refs = Object.create(null);
   const remake_story_refs_ = ref([]);
-  const remake_shot_message_ = ref("拉片后关键帧会留在这里，点一张可放大查看；生图参考用分镜表中的参考图。");
+  const remake_shot_message_ = ref("拉片后关键帧会留在这里，点一张可预览；生图参考用分镜表中的参考图。");
   const remake_shot_busy_ = ref(false);
   const remake_shot_phase_ = ref("");
   const remake_shot_id_ = ref("");
@@ -464,7 +464,7 @@ function ContentViewModel(props) {
   let remake_sequence = 0;
   let remake_timer = null;
   let remake_fill_from_reverse = false;
-  const remake_reverse_label_ = ref("视频反推");
+  const remake_reverse_label_ = ref("参考视频反推");
   const delete_task_ids_ = refarr([]);
   const delete_task_title_ = ref("");
   const delete_files_ = ref(true);
@@ -1685,7 +1685,7 @@ function ContentViewModel(props) {
       stop_reverse_poll();
       reverse_text_.as("");
       reverse_message_.as(
-        (payload && (payload.message || payload.error)) || "视频反推失败",
+        (payload && (payload.message || payload.error)) || "参考视频反推失败",
       );
       reverse_action_label_.as("重新反推");
       set_reverse_job(id, "error");
@@ -1694,11 +1694,11 @@ function ContentViewModel(props) {
       ui.btn_reverse_rerun$.enable();
       if (remake_fill_from_reverse) {
         remake_fill_from_reverse = false;
-        remake_reverse_label_.as("视频反推");
+        remake_reverse_label_.as("参考视频反推");
         remake_shot_busy_.as(false);
         remake_shot_phase_.as("");
         remake_shot_message_.as(
-          (payload && (payload.message || payload.error)) || "视频反推失败",
+          (payload && (payload.message || payload.error)) || "参考视频反推失败",
         );
         sync_remake_run_button();
       }
@@ -1714,8 +1714,8 @@ function ContentViewModel(props) {
         remake_reverse_label_.as("反推中");
         remake_shot_busy_.as(true);
         remake_shot_phase_.as("reverse");
-        remake_shot_message_.as(payload.message || "正在视频反推…");
-        remake_message_.as(payload.message || "正在视频反推…");
+        remake_shot_message_.as(payload.message || "正在参考视频反推…");
+        remake_message_.as(payload.message || "正在参考视频反推…");
         sync_remake_run_button();
       }
       return;
@@ -1725,7 +1725,7 @@ function ContentViewModel(props) {
       const preview = String(payload.text || "");
       reverse_text_.as(preview);
       reverse_action_label_.as("重新反推");
-      reverse_message_.as(payload.message || "视频反推完成");
+      reverse_message_.as(payload.message || "参考视频反推完成");
       set_reverse_job(id, "ready");
       if (preview.trim()) ui.btn_reverse_copy$.enable();
       else ui.btn_reverse_copy$.disable();
@@ -1742,11 +1742,11 @@ function ContentViewModel(props) {
       }
       if (remake_fill_from_reverse) {
         remake_fill_from_reverse = false;
-        remake_reverse_label_.as("视频反推");
+        remake_reverse_label_.as("参考视频反推");
         remake_shot_busy_.as(false);
         remake_shot_phase_.as("");
-        remake_shot_message_.as(payload.message || "视频反推完成。");
-        remake_message_.as(payload.message || "视频反推完成。");
+        remake_shot_message_.as(payload.message || "参考视频反推完成。");
+        remake_message_.as(payload.message || "参考视频反推完成。");
         sync_remake_run_button();
       }
       return;
@@ -1775,7 +1775,7 @@ function ContentViewModel(props) {
       if (sequence !== reverse_sequence) return null;
       stop_reverse_poll();
       reverse_action_label_.as("重新反推");
-      reverse_message_.as("任务服务没有在运行。视频反推需要本机任务页保持启动。");
+      reverse_message_.as("任务服务没有在运行。参考视频反推需要本机任务页保持启动。");
       set_reverse_job(id, "error");
       ui.btn_reverse_rerun$.enable();
       return null;
@@ -1819,8 +1819,8 @@ function ContentViewModel(props) {
         body: JSON.stringify({
           path: media_path,
           force: Boolean(force),
-          use_vlm: reverse_vlm_.value !== false,
-          vlm_images: reverse_vlm_frames_.value === "all" ? 0 : 3,
+          use_vlm: true,
+          vlm_images: 0,
         }),
       });
       const payload = await response.json().catch(() => ({}));
@@ -1835,7 +1835,7 @@ function ContentViewModel(props) {
       stop_reverse_poll();
       reverse_message_.as(
         offline
-          ? "任务服务没有在运行。视频反推需要本机任务页保持启动。"
+          ? "任务服务没有在运行。参考视频反推需要本机任务页保持启动。"
           : message,
       );
       reverse_action_label_.as("重新反推");
@@ -1887,7 +1887,7 @@ function ContentViewModel(props) {
       return null;
     }
     stop_reverse_poll();
-    const title = String((content && content.title) || "视频反推").trim() || "视频反推";
+    const title = String((content && content.title) || "参考视频反推").trim() || "参考视频反推";
     reverse_content_id_.as(id);
     reverse_title_.as(title);
     reverse_text_.as("");
@@ -2106,7 +2106,7 @@ function ContentViewModel(props) {
       sync_remake_run_button();
       return;
     }
-    remake_message_.as(payload.message || "可先视频反推，再按镜生图。");
+    remake_message_.as(payload.message || "可先参考视频反推，再按镜生图。");
     remake_progress_.as(-1);
     set_remake_job(id, "");
     sync_remake_run_button();
@@ -2384,7 +2384,7 @@ function ContentViewModel(props) {
   async function refresh_remake_shots(path) {
     remake_shot_id_.as("");
     show_remake_shots([], "");
-    remake_shot_message_.as("拉片后关键帧会留在这里，点一张可放大查看；生图参考用分镜表中的参考图。");
+    remake_shot_message_.as("拉片后关键帧会留在这里，点一张可预览；生图参考用分镜表中的参考图。");
     const source = String(path || "").trim();
     if (!source) return;
     try {
@@ -2401,7 +2401,7 @@ function ContentViewModel(props) {
       if (payload.message && is_pull_shot_message(payload.message)) {
         remake_shot_message_.as(payload.message);
       } else if ((payload.frames || []).length) {
-        remake_shot_message_.as("点关键帧可放大查看；生成分镜图时用表中参考图。");
+        remake_shot_message_.as("点关键帧可预览；生成分镜图时用表中参考图。");
       }
     } catch (_error) {
       remake_shot_message_.as("拉片记录暂时读不出来。");
@@ -2436,7 +2436,7 @@ function ContentViewModel(props) {
       if (String(remake_source_.value || "") !== source) return payload;
       remake_shot_id_.as("");
       show_remake_shots(payload.frames || [], "");
-      remake_shot_message_.as(payload.message || "拉片完成。点关键帧可放大查看；生图用表中参考图。");
+      remake_shot_message_.as(payload.message || "拉片完成。点关键帧可预览；生图用表中参考图。");
       return payload;
     } catch (_error) {
       remake_shot_message_.as("任务服务没有在运行。拉片需要本机任务页保持启动。");
@@ -2909,8 +2909,8 @@ function ContentViewModel(props) {
       });
       remake_shot_id_.as("");
       show_remake_shots(payload.frames || [], "");
-      remake_shot_message_.as("点关键帧可放大查看；生成分镜图时用表中参考图。");
-      remake_message_.as("可先视频反推，再按镜生图。");
+      remake_shot_message_.as("点关键帧可预览；生成分镜图时用表中参考图。");
+      remake_message_.as("可先参考视频反推，再按镜生图。");
       ui.btn_remake_reverse_report$.enable();
       return payload;
     } catch (_error) {
@@ -2920,7 +2920,7 @@ function ContentViewModel(props) {
     } finally {
       remake_shot_busy_.as(false);
       remake_shot_phase_.as("");
-      remake_reverse_label_.as("视频反推");
+      remake_reverse_label_.as("参考视频反推");
       sync_remake_run_button();
     }
   }
@@ -2938,28 +2938,26 @@ function ContentViewModel(props) {
     remake_message_.as("正在拆镜头（不看图写提示词）…");
     sync_remake_run_button();
     // 复刻反推只拆镜头/声音，不走 VLM 写提示词。
-    reverse_vlm_.as(false);
-    reverse_vlm_frames_.as("3");
     try {
       const payload = await begin_reverse(id, source, true);
       if (!payload || payload.ok === false || payload.status === "error") {
         remake_fill_from_reverse = false;
-        remake_reverse_label_.as("视频反推");
+        remake_reverse_label_.as("参考视频反推");
         remake_shot_busy_.as(false);
         remake_shot_phase_.as("");
         remake_shot_message_.as(
-          (payload && (payload.error || payload.message)) || "视频反推失败",
+          (payload && (payload.error || payload.message)) || "参考视频反推失败",
         );
         sync_remake_run_button();
       }
       return payload;
     } catch (_error) {
       remake_fill_from_reverse = false;
-      remake_reverse_label_.as("视频反推");
+      remake_reverse_label_.as("参考视频反推");
       remake_shot_busy_.as(false);
       remake_shot_phase_.as("");
-      remake_shot_message_.as("任务服务没有在运行。视频反推需要本机任务页保持启动。");
-      remake_message_.as("任务服务没有在运行。视频反推需要本机任务页保持启动。");
+      remake_shot_message_.as("任务服务没有在运行。参考视频反推需要本机任务页保持启动。");
+      remake_message_.as("任务服务没有在运行。参考视频反推需要本机任务页保持启动。");
       sync_remake_run_button();
       return null;
     }

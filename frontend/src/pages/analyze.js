@@ -1,5 +1,6 @@
 import {
   DownloadV2RemakePanel,
+  DownloadV2RemakeModelPickerDialog,
   DownloadV2ReverseDialog,
   DownloadV2WhiteModelDialog,
 } from "./downloadv2.components.js";
@@ -17,8 +18,10 @@ function analyze_query_from_props(props) {
     id: String(from_view.id || params.get("id") || "").trim(),
     path: String(from_view.path || params.get("path") || "").trim(),
     title: String(from_view.title || params.get("title") || "").trim(),
-    pageLabel: "视频重绘",
+    pageLabel: "视频拆解",
     showCuts: false,
+    showReverse: true,
+    showStoryboard: true,
   };
 }
 
@@ -48,11 +51,14 @@ function AnalyzePageView(props) {
         store: vm$,
         class: "dl-page-remake-page-panel",
         name: "analyze-page-panel",
-        pageLabel: "视频重绘",
+        pageLabel: "视频拆解",
         showCuts: false,
+        showReverse: true,
+        showStoryboard: true,
       }),
       DownloadV2WhiteModelDialog({ store: vm$ }),
       DownloadV2ReverseDialog({ store: vm$ }),
+      DownloadV2RemakeModelPickerDialog({ store: vm$ }),
     ],
   );
 }

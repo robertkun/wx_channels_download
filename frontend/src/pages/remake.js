@@ -1,5 +1,6 @@
 import {
   DownloadV2RemakePanel,
+  DownloadV2RemakeModelPickerDialog,
   DownloadV2ReverseDialog,
   DownloadV2WhiteModelDialog,
 } from "./downloadv2.components.js";
@@ -19,6 +20,7 @@ function remake_query_from_props(props) {
     title: String(from_view.title || params.get("title") || "").trim(),
     pageLabel: "视频复刻",
     showReverse: false,
+    showShots: true,
     showStoryboard: false,
   };
 }
@@ -51,10 +53,12 @@ function RemakePageView(props) {
         name: "remake-page-panel",
         pageLabel: "视频复刻",
         showReverse: false,
+        showShots: true,
         showStoryboard: false,
       }),
       DownloadV2WhiteModelDialog({ store: vm$ }),
       DownloadV2ReverseDialog({ store: vm$ }),
+      DownloadV2RemakeModelPickerDialog({ store: vm$ }),
     ],
   );
 }
