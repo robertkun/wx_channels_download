@@ -452,7 +452,6 @@ export function DownloadV2TaskActions(props) {
     DownloadV2TranscriptAction({ store: vm$, task: task$ }),
     DownloadV2AudioAction({ store: vm$, task: task$ }),
     DownloadV2RemakeAction({ store: vm$, task: task$ }),
-    DownloadV2AnalyzeAction({ store: vm$, task: task$ }),
     DownloadV2CanvasAction({ store: vm$, task: task$ }),
     DownloadV2TaskActionButton({
       icon: "trash2",
@@ -1963,55 +1962,6 @@ function DownloadV2RemakeAction(props) {
   );
 }
 
-function DownloadV2AnalyzeIcon() {
-  return SVG.SVG(
-    {
-      attributes: {
-        width: "18",
-        height: "18",
-        xmlns: "http://www.w3.org/2000/svg",
-        viewBox: "0 0 24 24",
-        fill: "none",
-        stroke: "currentColor",
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
-        "aria-hidden": "true",
-      },
-    },
-    [
-      SVG.Path({
-        attributes: {
-          d: "M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z",
-        },
-      }),
-      SVG.Path({ attributes: { d: "m15 5 4 4" } }),
-    ],
-  );
-}
-
-function DownloadV2AnalyzeAction(props) {
-  const { store: vm$, task: task$ } = props;
-  return View(
-    {
-      type: "button",
-      class: "dl-page-task-action",
-      attributes: {
-        type: "button",
-        title: "视频拆解",
-        "aria-label": "视频拆解",
-      },
-      onClick(event) {
-        if (event && typeof event.stopPropagation === "function") {
-          event.stopPropagation();
-        }
-        vm$.methods.openAnalyze(task$);
-      },
-    },
-    [DownloadV2AnalyzeIcon()],
-  );
-}
-
 function DownloadV2CanvasIcon() {
   return SVG.SVG(
     {
@@ -2047,8 +1997,8 @@ function DownloadV2CanvasAction(props) {
       class: "dl-page-task-action",
       attributes: {
         type: "button",
-        title: "无限画布",
-        "aria-label": "无限画布",
+        title: "视频拆解",
+        "aria-label": "视频拆解",
         n: "download-task-canvas",
       },
       onClick(event) {
@@ -4087,7 +4037,7 @@ export function DownloadV2CanvasPanel(props) {
       View({ class: "dl-page-canvas-topbar" }, [
         View({ class: "dl-page-canvas-heading" }, [
           View({ as: "h1", class: "dl-page-remake-title dm-font-display" }, [
-            "无限画布",
+            "视频拆解",
           ]),
           Show({
             when: computed(vm$.state.remake_title, (title) =>

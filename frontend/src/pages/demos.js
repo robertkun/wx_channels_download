@@ -12,7 +12,7 @@ function DemosPageView() {
         href: "/console/demos",
         attributes: {
           n: "demos-frame",
-          title: "3D演示",
+          title: "3D空间",
           referrerpolicy: "no-referrer",
         },
       }),

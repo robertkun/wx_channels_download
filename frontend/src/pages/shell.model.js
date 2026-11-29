@@ -569,7 +569,7 @@ export function ShellViewModel(props) {
       ? { title: "姿态库", name: "root.shell.pose", icon: "activity" }
       : null,
     show_tasks_menu()
-      ? { title: "3D演示", name: "root.shell.demos", icon: "play" }
+      ? { title: "3D空间", name: "root.shell.demos", icon: "play" }
       : null,
     show_tasks_menu()
       ? { title: "目录", name: "root.shell.repos", icon: "git-branch" }

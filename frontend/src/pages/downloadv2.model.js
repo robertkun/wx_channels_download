@@ -5090,10 +5090,6 @@ function DownloadV2Model(props = {}) {
     return open_named_work(task, open_remake_window, "视频复刻");
   }
 
-  function open_analyze(task) {
-    return open_named_work(task, open_analyze_window, "视频拆解");
-  }
-
   function patch_canvas_node(nodeId, patch) {
     canvas_nodes_.as(
       upsert_canvas_node(canvas_nodes_.value, {
@@ -6360,7 +6356,6 @@ function DownloadV2Model(props = {}) {
     openWhiteModel: open_white_model,
     runWhiteModel: run_white_model,
     openRemake: open_remake,
-    openAnalyze: open_analyze,
     openCanvas: open_canvas,
     mountCanvasStage: mount_canvas_stage,
     unmountCanvasStage: unmount_canvas_stage,

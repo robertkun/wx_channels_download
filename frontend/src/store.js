@@ -231,7 +231,7 @@ const routes_configure = {
         component: lazy("src/pages/pose.js", "src/pages/pose.css"),
       },
       demos: {
-        title: "3D演示",
+        title: "3D空间",
         pathname: "/demos",
         component: lazy("src/pages/demos.js", "src/pages/demos.css"),
       },
