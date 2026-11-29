@@ -141,7 +141,7 @@ function DownloadV2Page(props) {
     {
       name: "actions",
       title: "操作",
-      width: 348,
+      width: 280,
       cellClass: "dl-page-task-actions-cell",
       render(task$) {
         return DownloadV2TaskActions({

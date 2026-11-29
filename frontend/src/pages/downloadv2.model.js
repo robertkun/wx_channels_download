@@ -5076,20 +5076,6 @@ function DownloadV2Model(props = {}) {
     return true;
   }
 
-  function open_named_work(task, opener, fallback) {
-    const raw = task_snapshot(task);
-    const id = String(raw.id || "").trim();
-    if (!id) return null;
-    const title = String(raw.name || raw.title || fallback).trim() || fallback;
-    const media_path = task_media_path(raw);
-    opener({ id, path: media_path, title });
-    return true;
-  }
-
-  function open_remake(task) {
-    return open_named_work(task, open_remake_window, "视频复刻");
-  }
-
   function patch_canvas_node(nodeId, patch) {
     canvas_nodes_.as(
       upsert_canvas_node(canvas_nodes_.value, {
@@ -6355,7 +6341,6 @@ function DownloadV2Model(props = {}) {
     openRemakeReverseReport: open_remake_reverse_report,
     openWhiteModel: open_white_model,
     runWhiteModel: run_white_model,
-    openRemake: open_remake,
     openCanvas: open_canvas,
     mountCanvasStage: mount_canvas_stage,
     unmountCanvasStage: unmount_canvas_stage,

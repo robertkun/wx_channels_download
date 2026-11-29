@@ -451,7 +451,6 @@ export function DownloadV2TaskActions(props) {
     DownloadV2SaveAction({ store: vm$, task: task$ }),
     DownloadV2TranscriptAction({ store: vm$, task: task$ }),
     DownloadV2AudioAction({ store: vm$, task: task$ }),
-    DownloadV2RemakeAction({ store: vm$, task: task$ }),
     DownloadV2CanvasAction({ store: vm$, task: task$ }),
     DownloadV2TaskActionButton({
       icon: "trash2",
@@ -1893,72 +1892,6 @@ export function WhiteModelControls(props) {
         "对比拉开远近的黑白，体积加强表面明暗。改完后点「重新转换」。已有深度时不会重新估计。",
       ]),
     ],
-  );
-}
-
-function DownloadV2RemakeIcon() {
-  return SVG.SVG(
-    {
-      attributes: {
-        width: "18",
-        height: "18",
-        xmlns: "http://www.w3.org/2000/svg",
-        viewBox: "0 0 24 24",
-        fill: "none",
-        stroke: "currentColor",
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
-        "aria-hidden": "true",
-      },
-    },
-    [
-      SVG.Path({
-        attributes: {
-          d: "M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z",
-        },
-      }),
-      SVG.Path({ attributes: { d: "m6.2 5.3 3.1 3.9" } }),
-      SVG.Path({ attributes: { d: "m12.4 3.4 3.1 4" } }),
-      SVG.Path({
-        attributes: { d: "M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" },
-      }),
-    ],
-  );
-}
-
-function DownloadV2RemakeAction(props) {
-  const { store: vm$, task: task$ } = props;
-  const job_ = computed(vm$.state.remake_jobs, (jobs) => {
-    const raw = task$.state.raw && task$.state.raw.value;
-    const id = String((raw && raw.id) || "");
-    return (jobs && jobs[id]) || "";
-  });
-  return View(
-    {
-      type: "button",
-      class: computed(job_, (job) =>
-        ["dl-page-task-action", job === "loading" ? "is-loading" : ""]
-          .filter(Boolean)
-          .join(" "),
-      ),
-      attributes: {
-        type: "button",
-        title: computed(job_, (job) =>
-          job === "loading" ? "复刻中" : job === "ready" ? "查看复刻" : "视频复刻",
-        ),
-        "aria-label": computed(job_, (job) =>
-          job === "loading" ? "复刻中" : job === "ready" ? "查看复刻" : "视频复刻",
-        ),
-      },
-      onClick(event) {
-        if (event && typeof event.stopPropagation === "function") {
-          event.stopPropagation();
-        }
-        vm$.methods.openRemake(task$);
-      },
-    },
-    [DownloadV2RemakeIcon()],
   );
 }
 
