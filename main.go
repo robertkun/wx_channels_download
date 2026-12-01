@@ -15,7 +15,7 @@ import (
 	"wx_channel/internal/logtime"
 )
 
-var AppVer = "261106"
+var AppVer = "261201"
 var Mode = "debug"
 
 func main() {
