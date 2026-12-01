@@ -20,9 +20,10 @@ var csp_nonce_reg = regexp.MustCompile(`'nonce-([^']+)'`)
 // InterceptorConfig contains the application values needed by the
 // official-account injection rule.
 type InterceptorConfig struct {
-	Version  string
-	Mode     string
-	Settings OfficialAccountConfig
+	Version      string
+	AssetVersion string
+	Mode         string
+	Settings     OfficialAccountConfig
 }
 
 // NewInterceptorPlugins builds the Echo injection rules owned by the
@@ -38,7 +39,10 @@ func NewInterceptorPlugins(cfg InterceptorConfig, logger *zerolog.Logger) []*ech
 	settings := &cfg.Settings
 	asset_base_url := "/__assets"
 	url_build := frontend.NewURLBuild(asset_base_url, nil)
-	asset_version := cfg.Version
+	asset_version := cfg.AssetVersion
+	if asset_version == "" {
+		asset_version = cfg.Version
+	}
 	if asset_version == "" {
 		asset_version = "static"
 	}

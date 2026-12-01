@@ -85,12 +85,13 @@ func (c *APIClient) renderFrontendHTML(data []byte) []byte {
 	html := string(data)
 	html = strings.ReplaceAll(html, "__WX_DOWNLOAD_CONFIG_JSON__", string(cfg_byte))
 	html = strings.ReplaceAll(html, "__WX_DOWNLOAD_VERSION__", c.cfg.Version)
+	html = strings.ReplaceAll(html, "__WX_DOWNLOAD_ASSET_VERSION__", c.cfg.AssetVersionForAssets())
 	return []byte(html)
 }
 
 func (c *APIClient) build_http_handler() http.Handler {
 	frontendHandler := renderFrontendHTMLResponses(
-		renderFrontendJSImportResponses(frontend.NewServer(c.cfg.Mode), c.cfg.Version),
+		renderFrontendJSImportResponses(frontend.NewServer(c.cfg.Mode), c.cfg.AssetVersionForAssets()),
 		c.renderFrontendHTML,
 	)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

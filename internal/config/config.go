@@ -28,10 +28,13 @@ type Config struct {
 	Error    error
 	Debug    bool
 	Version  string
-	Mode     string
-	logger   *zerolog.Logger
-	log_file *os.File
-	log_path string
+	// AssetVersion 只做前端静态资源的缓存键（?v=...），界面上显示的仍是 Version。
+	// 每次构建换一个值，改完前端才不会继续吃到浏览器里的旧 JS。
+	AssetVersion string
+	Mode         string
+	logger       *zerolog.Logger
+	log_file     *os.File
+	log_path     string
 
 	// Resolved global script
 	GlobalScriptPath string // Absolute path to configured global script
@@ -77,6 +80,21 @@ const EnvConfigPath = "WX_CHANNELS_DOWNLOAD_CONFIG_FILEPATH"
 
 var config_write_mu sync.Mutex
 
+// BuildRev 由启动脚本用 -ldflags "-X wx_channel/internal/config.BuildRev=<构建标记>" 注入。
+// 留空时（release.sh、goreleaser 的正式包）AssetVersion 退化成 Version，行为不变。
+var BuildRev = ""
+
+func asset_version(ver string) string {
+	rev := strings.TrimSpace(BuildRev)
+	if rev == "" {
+		return ver
+	}
+	if ver == "" {
+		return rev
+	}
+	return ver + "-" + rev
+}
+
 func New(ver string, mode string, logger *zerolog.Logger, log_file *os.File, log_path string) *Config {
 	exe, _ := os.Executable()
 	exe_dir := filepath.Dir(exe)
@@ -96,12 +114,13 @@ func New(ver string, mode string, logger *zerolog.Logger, log_file *os.File, log
 		}
 		viper.SetConfigFile(config_filepath)
 		c := &Config{
-			RootDir:  base_dir,
-			Filename: filename,
-			FullPath: config_filepath,
-			Existing: has_config,
-			Version:  ver,
-			Mode:     mode,
+			RootDir:      base_dir,
+			Filename:     filename,
+			FullPath:     config_filepath,
+			Existing:     has_config,
+			Version:      ver,
+			AssetVersion: asset_version(ver),
+			Mode:         mode,
 		}
 		c.set_logger(logger, log_file, log_path)
 		return c
@@ -132,13 +151,14 @@ func New(ver string, mode string, logger *zerolog.Logger, log_file *os.File, log
 	}
 	viper.SetConfigFile(config_filepath)
 	c := &Config{
-		RootDir:  base_dir,
-		WorkDir:  base_dir,
-		Filename: filename,
-		FullPath: config_filepath,
-		Existing: has_config,
-		Version:  ver,
-		Mode:     mode,
+		RootDir:      base_dir,
+		WorkDir:      base_dir,
+		Filename:     filename,
+		FullPath:     config_filepath,
+		Existing:     has_config,
+		Version:      ver,
+		AssetVersion: asset_version(ver),
+		Mode:         mode,
 	}
 	c.set_logger(logger, log_file, log_path)
 	return c
@@ -155,6 +175,17 @@ func (c *Config) set_logger(logger *zerolog.Logger, log_file *os.File, log_path 
 
 func (c *Config) Logger() *zerolog.Logger {
 	return c.logger
+}
+
+// AssetVersionForAssets 返回前端静态资源的缓存键；没注入 BuildRev 时等于 Version。
+func (c *Config) AssetVersionForAssets() string {
+	if c == nil {
+		return ""
+	}
+	if c.AssetVersion != "" {
+		return c.AssetVersion
+	}
+	return c.Version
 }
 
 func (c *Config) LogFile() *os.File {

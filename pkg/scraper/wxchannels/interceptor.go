@@ -21,6 +21,7 @@ import (
 // proxy interception rules.
 type InterceptorConfig struct {
 	Version               string
+	AssetVersion          string
 	Mode                  string
 	DebugShowError        bool
 	DisableLocationToHome bool
@@ -79,7 +80,10 @@ func NewInterceptorPlugins(cfg InterceptorConfig, logger *zerolog.Logger) []*ech
 		logger = &component_logger
 	}
 	version := cfg.Version
-	asset_version := version
+	asset_version := cfg.AssetVersion
+	if asset_version == "" {
+		asset_version = version
+	}
 	if asset_version == "" {
 		asset_version = "static"
 	}
@@ -95,7 +99,7 @@ func NewInterceptorPlugins(cfg InterceptorConfig, logger *zerolog.Logger) []*ech
 	}
 	asset_base_url := "/__assets"
 	url_build := frontend.NewURLBuild(asset_base_url, nil)
-	v := "?t=" + version
+	v := "?t=" + asset_version
 	global_script_asset_path := ""
 	if cfg.GlobalScriptPath != "" {
 		global_script_asset_path = frontend.UserGlobalScriptAssetPath(cfg.GlobalScriptPath)

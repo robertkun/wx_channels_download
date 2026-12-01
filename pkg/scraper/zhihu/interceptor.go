@@ -16,6 +16,7 @@ import (
 // injection rule.
 type InterceptorConfig struct {
 	Version           string
+	AssetVersion      string
 	Mode              string
 	GlobalScriptPath  string
 	FrontendVariables map[string]any
@@ -33,7 +34,10 @@ func NewInterceptorPlugins(cfg InterceptorConfig, logger *zerolog.Logger) []*ech
 	}
 	asset_base_url := "/__assets"
 	url_build := frontend.NewURLBuild(asset_base_url, nil)
-	asset_version := cfg.Version
+	asset_version := cfg.AssetVersion
+	if asset_version == "" {
+		asset_version = cfg.Version
+	}
 	if asset_version == "" {
 		asset_version = "static"
 	}

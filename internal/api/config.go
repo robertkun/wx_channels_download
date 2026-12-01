@@ -8,7 +8,9 @@ import (
 )
 
 type APIConfig struct {
-	Version                   string
+	Version string
+	// AssetVersion 是前端静态资源的缓存键（?v=...），界面上显示的仍是 Version。
+	AssetVersion              string
 	Mode                      string
 	Original                  *config.Config
 	RootDir                   string
@@ -45,6 +47,20 @@ type APIConfig struct {
 	DBPath     string
 }
 
+// AssetVersionForAssets 返回前端静态资源的缓存键；未注入构建标记时退化成 Version。
+func (c *APIConfig) AssetVersionForAssets() string {
+	if c == nil {
+		return ""
+	}
+	if c.AssetVersion != "" {
+		return c.AssetVersion
+	}
+	if c.Original != nil {
+		return c.Original.AssetVersionForAssets()
+	}
+	return c.Version
+}
+
 func NewAPIConfig(c *config.Config) *APIConfig {
 	dir := c.GetString("download.dir")
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -63,6 +79,7 @@ func NewAPIConfig(c *config.Config) *APIConfig {
 
 	api_cfg := &APIConfig{
 		Version:               c.Version,
+		AssetVersion:          c.AssetVersionForAssets(),
 		Mode:                  c.Mode,
 		Original:              c,
 		RootDir:               c.RootDir,
