@@ -235,6 +235,11 @@ const routes_configure = {
         pathname: "/demos",
         component: lazy("src/pages/demos.js", "src/pages/demos.css"),
       },
+      style_film: {
+        title: "Vibe知识",
+        pathname: "/style-film",
+        component: lazy("src/pages/stylefilm.js", "src/pages/stylefilm.css"),
+      },
       free_canvas: {
         title: "画布",
         pathname: "/free-canvas",

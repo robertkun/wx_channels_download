@@ -1,4 +1,5 @@
 .app-shell {
+  --app-topbar-height: 48px;
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
   width: 100%;
@@ -72,11 +73,15 @@
 .app-sider {
   gap: var(--dm-space-4-5);
   padding: var(--dm-space-4) var(--dm-space-3);
+  /* 品牌区要顶到最上面，分割线才能和右侧顶栏对齐。 */
+  padding-top: 0;
   box-shadow: 1px 0 0 var(--dm-color-border-translucent);
 }
 
 .app-brand {
   gap: var(--dm-space-3);
+  /* 和 .app-topbar 等高：两条分割线在同一水平线上。 */
+  height: var(--app-topbar-height);
   padding: 0 var(--dm-space-2);
 }
 
