@@ -216,7 +216,7 @@ const routes_configure = {
         component: lazy("src/pages/tasks.js", "src/pages/tasks.css"),
       },
       faces: {
-        title: "人像库",
+        title: "人物库",
         pathname: "/faces",
         component: lazy("src/pages/faces.js", "src/pages/faces.css"),
       },

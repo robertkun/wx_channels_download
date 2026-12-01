@@ -560,7 +560,7 @@ export function ShellViewModel(props) {
       ? { title: "画布", name: "root.shell.free_canvas", icon: "grid-3x3" }
       : null,
     show_tasks_menu()
-      ? { title: "人像库", name: "root.shell.faces", icon: "users" }
+      ? { title: "人物库", name: "root.shell.faces", icon: "users" }
       : null,
     show_tasks_menu()
       ? { title: "服装库", name: "root.shell.clothes", icon: "image" }
