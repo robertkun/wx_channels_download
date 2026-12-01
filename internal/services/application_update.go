@@ -57,11 +57,15 @@ type ApplicationUpdateServiceOptions struct {
 	OperatingSystem string
 	Architecture    string
 	RestartDelay    time.Duration
-	FetchReleases   func(context.Context, string) ([]UpdateRelease, error)
-	DownloadUpdate  func(string, string, string, func(*hermes.TaskProgress)) error
-	Executable      func() (string, error)
-	RequestRestart  func() error
-	RestartService  *ApplicationRestartService
+	// SourceBuild 表示二进制是从源码构建出来的（启动脚本 go build）。
+	// 这种构建的界面是跟着源码一起编的，用 release 包覆盖会让界面退回上游原版，
+	// 所以直接禁用应用内自更新，更新改走 git pull + 重启。
+	SourceBuild    bool
+	FetchReleases  func(context.Context, string) ([]UpdateRelease, error)
+	DownloadUpdate func(string, string, string, func(*hermes.TaskProgress)) error
+	Executable     func() (string, error)
+	RequestRestart func() error
+	RestartService *ApplicationRestartService
 }
 
 // ApplicationUpdateService coordinates application update checks, downloads, progress, and restarts.
@@ -81,6 +85,7 @@ type ApplicationUpdateService struct {
 	request_restart_fn func() error
 	restart_service    *ApplicationRestartService
 	restart_delay      time.Duration
+	source_build       bool
 }
 
 // NewApplicationUpdateService creates an application update service from application-provided adapters.
@@ -114,8 +119,12 @@ func NewApplicationUpdateService(options ApplicationUpdateServiceOptions) *Appli
 		request_restart_fn: options.RequestRestart,
 		restart_service:    options.RestartService,
 		restart_delay:      restart_delay,
+		source_build:       options.SourceBuild,
 	}
 }
+
+// source_build_update_note 是源码构建下「检查更新」返回的说明。
+const source_build_update_note = "当前是源码构建的版本：git pull 后重启任务台即可更新（启动时会自动重新编译），不在应用内替换二进制。"
 
 // Check checks the configured release source for a compatible newer version.
 func (s *ApplicationUpdateService) Check(ctx context.Context) (UpdateStatus, error) {
@@ -125,6 +134,14 @@ func (s *ApplicationUpdateService) Check(ctx context.Context) (UpdateStatus, err
 		s.mu.Unlock()
 		return status, nil
 	}
+	s.mu.Unlock()
+
+	// 源码构建：永远不自更新，否则会把「视频工厂」这套界面换回上游原版。
+	if s.source_build {
+		return s.set_current(source_build_update_note)
+	}
+
+	s.mu.Lock()
 	s.status.Status = "checking"
 	s.status.Error = ""
 	s.mu.Unlock()
@@ -137,7 +154,8 @@ func (s *ApplicationUpdateService) Check(ctx context.Context) (UpdateStatus, err
 		return s.set_error(fmt.Errorf("检查更新失败: %w", err))
 	}
 	if len(releases) == 0 {
-		return s.set_error(fmt.Errorf("未找到发布版本"))
+		// 分支仓库通常不发 release，这不算错误，静默当作已是最新。
+		return s.set_current("没有可用的发布版本")
 	}
 
 	latest := releases[0]
@@ -308,6 +326,21 @@ func (s *ApplicationUpdateService) update_progress(progress *hermes.TaskProgress
 		percent := float64(s.status.Downloaded) * 100 / float64(s.status.TotalSize)
 		s.status.Percent = math.Max(0, math.Min(100, percent))
 	}
+}
+
+// set_current 把状态置为「已是最新」，不提供任何可下载的包（界面不会出现更新红点）。
+func (s *ApplicationUpdateService) set_current(note string) (UpdateStatus, error) {
+	s.mu.Lock()
+	s.release = nil
+	s.asset = UpdateAsset{}
+	s.status = UpdateStatus{
+		Status:         "current",
+		CurrentVersion: s.current_version,
+		Body:           note,
+	}
+	status := s.status
+	s.mu.Unlock()
+	return status, nil
 }
 
 func (s *ApplicationUpdateService) set_error(err error) (UpdateStatus, error) {

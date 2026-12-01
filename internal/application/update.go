@@ -24,7 +24,10 @@ import (
 	"wx_channel/pkg/hermes"
 )
 
-const update_repository = "ltaoo/wx_channels_download"
+// update_repository 必须是本仓库的 fork，不能是上游 ltaoo/wx_channels_download：
+// 上游的 release 是原版二进制（没有「视频工厂」这套界面和版本号），换上去就变成老版本了。
+// 同时源码构建（启动脚本编译的）根本不会走自更新，见 SourceBuild。
+const update_repository = "robertkun/wx_channels_download"
 
 var apply_update_archive_fn = apply_update_archive_with_velo
 
@@ -61,6 +64,9 @@ func new_application_update_service(current_version string, restart_service *ser
 	return services.NewApplicationUpdateService(services.ApplicationUpdateServiceOptions{
 		CurrentVersion: current_version,
 		Repository:     update_repository,
+		// 启动脚本编译时注入了 BuildRev；有它就说明是源码构建，界面跟着源码走，
+		// 不能用 release 包覆盖（会退回上游原版）。
+		SourceBuild:    config.BuildRev != "",
 		FetchReleases:  fetch_service_update_releases,
 		DownloadUpdate: download_and_apply_update_with_progress,
 		RestartService: restart_service,
@@ -95,6 +101,11 @@ func fetch_service_update_releases(ctx context.Context, repository string) ([]se
 
 // Update checks for the latest release and replaces the current executable when confirmed.
 func Update(current_version string) {
+	// 源码构建的界面是跟着源码编的，换成 release 包会把界面退回上游原版。
+	if config.BuildRev != "" {
+		pterm.Info.Printf("当前是源码构建的版本：请 git pull 后重启任务台更新（会自动重新编译）\n")
+		return
+	}
 	spinner, _ := pterm.DefaultSpinner.Start("正在检查更新...")
 
 	releases, err := fetch_releases(update_repository)
