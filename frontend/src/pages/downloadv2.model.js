@@ -5534,6 +5534,31 @@ function DownloadV2Model(props = {}) {
     return true;
   }
 
+  // 导演拉片：视频已经在本机，直接带着路径打开漫剧的导演库，不用再上传一遍大文件。
+  async function open_director(task) {
+    const raw = task_snapshot(task);
+    const title = String((raw && (raw.name || raw.title)) || "").trim();
+    let media_path = task_media_path(raw);
+    if (!media_path) {
+      try {
+        const resolved = await resolve_task_media_path(task, raw);
+        media_path = String((resolved && resolved.media_path) || "").trim();
+      } catch (_error) {
+        media_path = "";
+      }
+    }
+    if (!media_path) {
+      window.alert("这条任务还没有可用的本地视频，请先等下载完成。");
+      return null;
+    }
+    const url = new URL(`${task_console_origin()}/manju`, window.location.href);
+    url.searchParams.set("director", "1");
+    url.searchParams.set("path", media_path);
+    if (title) url.searchParams.set("title", title);
+    open_work_window(url.toString());
+    return url.toString();
+  }
+
   async function open_canvas(task) {
     const raw = task_snapshot(task);
     const id = String((raw && raw.id) || "").trim();
@@ -6342,6 +6367,7 @@ function DownloadV2Model(props = {}) {
     openWhiteModel: open_white_model,
     runWhiteModel: run_white_model,
     openCanvas: open_canvas,
+    openDirector: open_director,
     mountCanvasStage: mount_canvas_stage,
     unmountCanvasStage: unmount_canvas_stage,
     syncCanvasVideoNode: sync_canvas_video_node,

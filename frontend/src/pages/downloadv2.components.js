@@ -452,6 +452,7 @@ export function DownloadV2TaskActions(props) {
     DownloadV2TranscriptAction({ store: vm$, task: task$ }),
     DownloadV2AudioAction({ store: vm$, task: task$ }),
     DownloadV2CanvasAction({ store: vm$, task: task$ }),
+    DownloadV2DirectorAction({ store: vm$, task: task$ }),
     DownloadV2TaskActionButton({
       icon: "trash2",
       title: "删除",
@@ -1919,6 +1920,63 @@ function DownloadV2CanvasIcon() {
       SVG.Path({ attributes: { d: "M9 21V9" } }),
       SVG.Path({ attributes: { d: "m14 14 3 3 4-5" } }),
     ],
+  );
+}
+
+function DownloadV2DirectorIcon() {
+  return SVG.SVG(
+    {
+      attributes: {
+        width: "18",
+        height: "18",
+        xmlns: "http://www.w3.org/2000/svg",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "2",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true",
+      },
+    },
+    [
+      SVG.Path({
+        attributes: {
+          d: "M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z",
+        },
+      }),
+      SVG.Path({ attributes: { d: "m6.2 5.3 3.1 3.9" } }),
+      SVG.Path({ attributes: { d: "m12.4 3.4 3.1 4" } }),
+      SVG.Path({
+        attributes: {
+          d: "M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
+        },
+      }),
+    ],
+  );
+}
+
+// 视频已经下载到本机了，直接带着路径去漫剧的导演库拉片，不用再传一遍。
+function DownloadV2DirectorAction(props) {
+  const { store: vm$, task: task$ } = props;
+  return View(
+    {
+      type: "button",
+      class: "dl-page-task-action",
+      attributes: {
+        type: "button",
+        title: "导演拉片",
+        "aria-label": "导演拉片",
+        n: "download-task-director",
+      },
+      onClick(event) {
+        if (event && typeof event.stopPropagation === "function") {
+          event.stopPropagation();
+        }
+        vm$.methods.openDirector(task$);
+      },
+    },
+    [DownloadV2DirectorIcon()],
   );
 }
 
