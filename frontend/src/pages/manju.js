@@ -12,7 +12,7 @@ function ManjuPageView() {
         href: "/console/manju",
         attributes: {
           n: "manju-frame",
-          title: "AI漫剧",
+          title: "导演台",
           referrerpolicy: "no-referrer",
         },
       }),

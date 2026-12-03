@@ -572,7 +572,7 @@ export function ShellViewModel(props) {
       ? { title: "3D空间", name: "root.shell.demos", icon: "play" }
       : null,
     show_tasks_menu()
-      ? { title: "AI漫剧", name: "root.shell.manju", icon: "film" }
+      ? { title: "导演台", name: "root.shell.manju", icon: "film" }
       : null,
     show_tasks_menu()
       ? { title: "Vibe知识", name: "root.shell.style_film", icon: "video" }

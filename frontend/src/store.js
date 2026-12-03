@@ -236,7 +236,7 @@ const routes_configure = {
         component: lazy("src/pages/demos.js", "src/pages/demos.css"),
       },
       manju: {
-        title: "AI漫剧",
+        title: "导演台",
         pathname: "/manju",
         component: lazy("src/pages/manju.js", "src/pages/manju.css"),
       },
