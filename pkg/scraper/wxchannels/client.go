@@ -55,6 +55,7 @@ type Client struct {
 	refresh_interval int
 	cookie_reader    *cookies.Reader
 	sph_cookie       string
+	sph_cookie_mu    sync.RWMutex
 	OnConnected      func(client *WebsocketClient)
 	OnDisconnected   func(client *WebsocketClient)
 	OnMessage        func(client *WebsocketClient, message []byte)
@@ -101,7 +102,9 @@ func (c *Client) fetch_profile_with_share_url(raw_url string) (any, error) {
 }
 
 func (c *Client) resolve_sph_cookie() (string, error) {
+	c.sph_cookie_mu.RLock()
 	fallback_cookie := strings.TrimSpace(c.sph_cookie)
+	c.sph_cookie_mu.RUnlock()
 	if c.cookie_reader == nil {
 		if fallback_cookie != "" {
 			return fallback_cookie, nil
@@ -129,6 +132,27 @@ func (c *Client) resolve_sph_cookie() (string, error) {
 func (c *Client) CheckSphCookie() error {
 	_, err := c.resolve_sph_cookie()
 	return err
+}
+
+// SetSphCookie 替换内存里的元宝 cookie。页面更新 cookie 之后必须立刻生效：
+// 客户端启动时把 config 里的值拷了一份，不重启的话拿到的永远是旧的。
+func (c *Client) SetSphCookie(cookie string) {
+	if c == nil {
+		return
+	}
+	c.sph_cookie_mu.Lock()
+	c.sph_cookie = strings.TrimSpace(cookie)
+	c.sph_cookie_mu.Unlock()
+}
+
+// SphCookieBudget 报告当前配置里元宝 cookie 的长度（只给状态展示，绝不回显内容）。
+func (c *Client) SphCookieBudget() int {
+	if c == nil {
+		return 0
+	}
+	c.sph_cookie_mu.RLock()
+	defer c.sph_cookie_mu.RUnlock()
+	return len(strings.TrimSpace(c.sph_cookie))
 }
 
 func (c *Client) fetch_profile_with_channels_client(raw_url string) (any, error) {

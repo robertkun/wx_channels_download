@@ -67,6 +67,12 @@ function ScraperPageViewModel(props) {
   const url_ = ref("");
   const loading_ = ref(false);
   const error_ = ref("");
+  // 视频号分享链接是借腾讯元宝（yuanbao.tencent.com）的登录态解析的。
+  // 后端把 401 /「登录态已过期」原样透传之后，这里才认得出来——以前它被
+  // 换成「此内容暂时无法播放」，用户以为是视频坏了。
+  const sph_cookie_input_ = ref("");
+  const sph_cookie_saving_ = ref(false);
+  const sph_cookie_notice_ = ref("");
   const result_ = ref(null);
   const json_expanded_ = ref(false);
   const raw_result_expanded_ = ref(true);
@@ -161,6 +167,12 @@ function ScraperPageViewModel(props) {
     article_html_cache.clear();
   }
 
+  // 判据只认「登录态」「sphCookie」「元宝没有返回可播放地址」这三个词，
+  // 它们只在元宝登录态失效时一起出现，不会误判普通解析错误。
+  const sph_cookie_expired_ = computed(error_, (message) =>
+    /(登录态|sphCookie|元宝没有返回可播放地址)/i.test(String(message || "")),
+  );
+
   const fetch_request = new Timeless.kit.RequestCore(
     (body) => window.request.post("/api/scraper/fetch", body),
     {
@@ -193,6 +205,12 @@ function ScraperPageViewModel(props) {
   );
   const cache_content_request = new Timeless.kit.RequestCore(
     (params) => window.request.get("/api/scraper/cache/content", params),
+    {
+      client: home_http_client,
+    },
+  );
+  const sph_cookie_save_request = new Timeless.kit.RequestCore(
+    (body) => window.request.post("/api/channels/sph_cookie", body),
     {
       client: home_http_client,
     },
@@ -850,6 +868,21 @@ function ScraperPageViewModel(props) {
       size: "lg",
       onClick() {
         return submit();
+      },
+    }),
+    input_sph_cookie$: new Timeless.vm.InputCore({
+      defaultValue: "",
+      placeholder: "把 yuanbao.tencent.com 的 Cookie 整段粘到这里（形如 SESSIONID=xxx; hy_user=yyy）",
+      type: "text",
+      allowClear: true,
+      onChange(value) {
+        sph_cookie_input_.as(value);
+      },
+    }),
+    btn_save_sph_cookie$: new Timeless.vm.ButtonCore({
+      variant: "primary",
+      onClick() {
+        return save_sph_cookie();
       },
     }),
     btn_video_play$: new Timeless.vm.ButtonInListCore(),
@@ -1624,6 +1657,32 @@ function ScraperPageViewModel(props) {
     third_party_downloader$.methods.destroy();
   }
 
+  // 保存页面上粘贴的元宝 cookie：落盘 + 立刻生效，然后自动重试当前链接。
+  async function save_sph_cookie() {
+    if (sph_cookie_saving_.value) {
+      return false;
+    }
+    const cookie = String(sph_cookie_input_.value || "").trim();
+    if (!cookie) {
+      sph_cookie_notice_.as("请先粘贴 yuanbao.tencent.com 的 Cookie");
+      return false;
+    }
+    sph_cookie_saving_.as(true);
+    sph_cookie_notice_.as("");
+    const result = await sph_cookie_save_request.run({ cookie });
+    sph_cookie_saving_.as(false);
+    if (result.error) {
+      sph_cookie_notice_.as(`保存失败：${result.error}`);
+      return false;
+    }
+    sph_cookie_input_.as("");
+    sph_cookie_notice_.as("已保存，正在重新解析…");
+    if (String(url_.value || "").trim()) {
+      await submit();
+    }
+    return true;
+  }
+
   async function submit(options = {}) {
     if (loading_.value || download_loading_.value || cache_loading_.value) {
       return null;
@@ -2239,6 +2298,7 @@ function ScraperPageViewModel(props) {
       return submit({ force_refresh: true });
     },
     interruptFetch: interrupt_fetch,
+    saveSphCookie: save_sph_cookie,
     clearFetchCache: clear_fetch_cache,
     openCacheContent: open_cache_content,
     closeCacheContent: close_cache_content,
@@ -2283,6 +2343,9 @@ function ScraperPageViewModel(props) {
     url: url_,
     loading: loading_,
     error: error_,
+    sph_cookie_expired: sph_cookie_expired_,
+    sph_cookie_saving: sph_cookie_saving_,
+    sph_cookie_notice: sph_cookie_notice_,
     result: result_,
     platform_home: platform_home_,
     content: content_,

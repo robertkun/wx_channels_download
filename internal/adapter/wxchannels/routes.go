@@ -3,9 +3,11 @@ package wxchannelsadapter
 import (
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,6 +15,7 @@ import (
 
 	"wx_channel/internal/adapter"
 	result "wx_channel/internal/apiresult"
+	"wx_channel/internal/config"
 	"wx_channel/pkg/cookies"
 	"wx_channel/pkg/scraper/wxchannels"
 )
@@ -26,16 +29,17 @@ const (
 // WebsocketRoutes owns the HTTP routes backed by the Channels scraper client.
 type WebsocketRoutes struct {
 	client *wxchannels.Client
+	config *config.Config
 }
 
-func NewWebsocketRoutes(refresh_interval int, cookie_reader *cookies.Reader, sph_cookie string) *WebsocketRoutes {
+func NewWebsocketRoutes(refresh_interval int, cookie_reader *cookies.Reader, sph_cookie string, app_config *config.Config) *WebsocketRoutes {
 	options := wxchannels.ClientOptions{
 		RefreshInterval: refresh_interval,
 		CookieReader:    cookie_reader,
 		SphCookie:       sph_cookie,
 	}
 	client := wxchannels.NewClient(options)
-	return &WebsocketRoutes{client: client}
+	return &WebsocketRoutes{client: client, config: app_config}
 }
 
 // RegisterRoutes installs routes owned by this adapter.
@@ -47,6 +51,8 @@ func (r *WebsocketRoutes) RegisterRoutes(registrar adapter.RouteRegistrar) {
 	registrar.RegisterGET(ChannelsStatusPath, r.HandleStatus)
 	registrar.RegisterGET(PlayPath, r.HandlePlay)
 	registrar.RegisterGET("/api/channels/parse_sph", r.HandleParseSph)
+	registrar.RegisterGET("/api/channels/sph_cookie", r.HandleGetSphCookie)
+	registrar.RegisterPOST("/api/channels/sph_cookie", r.HandleSetSphCookie)
 	registrar.RegisterPOST("/api/channels/decrypt", r.HandleDecryptVideo)
 	registrar.RegisterGET("/api/channels/contact/search", r.HandleSearchChannelsContact)
 	registrar.RegisterGET("/api/channels/contact/feed/list", r.HandleFetchFeedListOfContact)
@@ -154,6 +160,175 @@ func (r *WebsocketRoutes) HandleParseSph(ctx *gin.Context) {
 
 	// If parsing fails, pass through the raw response directly
 	result.Ok(ctx, json.RawMessage(raw_resp))
+}
+
+// HandleGetSphCookie 报告元宝 cookie 的现状。只回长度和可用性，绝不回显内容。
+func (r *WebsocketRoutes) HandleGetSphCookie(ctx *gin.Context) {
+	available := false
+	length := 0
+	if r.client != nil {
+		available = r.client.CheckSphCookie() == nil
+		length = r.client.SphCookieBudget()
+	}
+	result.Ok(ctx, gin.H{
+		"present":       available,
+		"cookie_length": length,
+		"cookie_domain": "yuanbao.tencent.com",
+		"how_to_update": "登录 https://yuanbao.tencent.com ，F12 → Network 复制 Cookie，粘到本页保存即可",
+	})
+}
+
+// HandleSetSphCookie 接收页面上粘贴的元宝 cookie：落盘 + 立刻生效（不用重启）。
+func (r *WebsocketRoutes) HandleSetSphCookie(ctx *gin.Context) {
+	var body struct {
+		Cookie string `json:"cookie"`
+	}
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		result.Err(ctx, 400, `请求体必须是 {"cookie": "..."}`)
+		return
+	}
+	cookie := normalize_sph_cookie(body.Cookie)
+	if cookie == "" {
+		result.Err(ctx, 400, "cookie 不能为空")
+		return
+	}
+	if !strings.Contains(cookie, "=") {
+		result.Err(ctx, 400, "这不像一段 Cookie：至少要有一个 k=v，例如 SESSIONID=xxx; hy_user=yyy")
+		return
+	}
+	if r.config == nil {
+		result.Err(ctx, 500, "配置不可用，无法保存 cookie")
+		return
+	}
+	if err := r.persist_sph_cookie(cookie); err != nil {
+		result.Err(ctx, 500, "写入配置文件失败："+err.Error())
+		return
+	}
+	// viper 的内存值也要改：不然不重启的话 GetString 还是旧的。
+	r.config.Update("cloudflare.sphCookie", cookie)
+	if r.client != nil {
+		r.client.SetSphCookie(cookie)
+	}
+	result.Ok(ctx, gin.H{"saved": true, "cookie_length": len(cookie)})
+}
+
+// persist_sph_cookie 只替换配置文件里 sphCookie 那一行。
+//
+// 不能用 config.UpdateAndSave：viper 会把整份文件重排——键名全部小写
+// （sphCookie → sphcookie）、注释全部丢掉、缩进统一改成 4 空格。
+// config.yaml 是用户手写的，为了存一个 cookie 把它整篇洗一遍不可接受。
+func (r *WebsocketRoutes) persist_sph_cookie(cookie string) error {
+	path := ""
+	if r.config != nil {
+		path = strings.TrimSpace(r.config.FullPath)
+	}
+	if path == "" {
+		return fmt.Errorf("找不到配置文件路径")
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	// YAML 单引号标量：里面的反斜杠不转义，Cookie 里的 % ; = 都是原样，
+	// 只需要把单引号自己翻倍。
+	quoted := "'" + strings.ReplaceAll(cookie, "'", "''") + "'"
+
+	lines := strings.Split(string(original), "\n")
+	replaced := false
+	in_cloudflare := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			in_cloudflare = strings.EqualFold(trimmed, "cloudflare:")
+			continue
+		}
+		if !in_cloudflare {
+			continue
+		}
+		key := trimmed
+		if idx := strings.Index(key, ":"); idx > 0 {
+			key = key[:idx]
+		}
+		if strings.EqualFold(strings.TrimSpace(key), "sphCookie") {
+			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			lines[i] = indent + "sphCookie: " + quoted
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		// 文件里还没有这一行：紧插在 cloudflare: 那行下面。
+		insert_at := -1
+		for i, line := range lines {
+			if strings.EqualFold(strings.TrimSpace(line), "cloudflare:") {
+				insert_at = i + 1
+				break
+			}
+		}
+		if insert_at >= 0 {
+			next := append([]string{}, lines[:insert_at]...)
+			next = append(next, "  sphCookie: "+quoted)
+			next = append(next, lines[insert_at:]...)
+			lines = next
+			replaced = true
+		}
+	}
+	if !replaced {
+		if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
+			lines = append(lines, "")
+		}
+		lines = append(lines, "cloudflare:", "  sphCookie: "+quoted)
+	}
+
+	return write_file_atomic(path, strings.Join(lines, "\n"))
+}
+
+// write_file_atomic 同目录写临时文件再 rename，避免写一半断电留下半份配置。
+func write_file_atomic(path string, content string) error {
+	dir := filepath.Dir(path)
+	info, stat_err := os.Stat(path)
+	temp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	temp_path := temp.Name()
+	defer os.Remove(temp_path)
+	if _, err := temp.WriteString(content); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	if stat_err == nil {
+		if err := os.Chmod(temp_path, info.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	return os.Rename(temp_path, path)
+}
+
+// normalize_sph_cookie 吃掉复制粘贴带来的噪音：
+// "cookie:" 前缀、Copy as cURL 的包裹引号、换行与首尾空白。
+func normalize_sph_cookie(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	lower := strings.ToLower(value)
+	for _, prefix := range []string{"cookie:", "-h 'cookie:", "-h \"cookie:"} {
+		if strings.HasPrefix(lower, prefix) {
+			value = strings.TrimSpace(value[len(prefix):])
+			value = strings.Trim(value, `'"`)
+			break
+		}
+	}
+	value = strings.ReplaceAll(value, "\r", "")
+	value = strings.ReplaceAll(value, "\n", "")
+	return strings.TrimSpace(value)
 }
 
 // HandleSearchChannelsContact searches for Channels authors.

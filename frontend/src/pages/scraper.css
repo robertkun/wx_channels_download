@@ -2557,3 +2557,61 @@
     transition: none;
   }
 }
+
+/* 元宝登录态过期提示：换 cookie 的四步直接写在页面上，可就地粘贴保存 */
+.home-sph-cookie-hint {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dm-space-3);
+  margin-top: var(--dm-space-4);
+  padding: var(--dm-space-4);
+  border: 1px solid var(--dm-color-accent-amber);
+  border-radius: 12px;
+  background: var(--dm-color-accent-amber-soft);
+}
+
+.home-sph-cookie-hint-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dm-space-2);
+  color: var(--dm-color-accent-amber);
+}
+
+.home-sph-cookie-hint-title {
+  font-weight: 600;
+  font-size: var(--dm-font-size-base);
+  color: var(--dm-color-text-primary);
+}
+
+.home-sph-cookie-hint-steps {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--dm-font-size-sm);
+  line-height: 1.7;
+  color: var(--dm-color-text-secondary);
+}
+
+.home-sph-cookie-hint-link {
+  align-self: flex-start;
+  font-size: var(--dm-font-size-sm);
+  /* 和正文里的链接保持一致；accent-sky 在深色底上只有 3.9:1，不够读 */
+  color: var(--dm-content-primary);
+  text-decoration: underline;
+}
+
+.home-sph-cookie-hint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dm-space-3);
+}
+
+.home-sph-cookie-hint-actions > .dm-button {
+  min-width: 120px;
+}
+
+.home-sph-cookie-hint-notice {
+  font-size: var(--dm-font-size-sm);
+  color: var(--dm-color-text-secondary);
+  overflow-wrap: anywhere;
+}

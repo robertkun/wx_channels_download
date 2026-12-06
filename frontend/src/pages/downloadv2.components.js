@@ -551,8 +551,11 @@ function DownloadV2AudioAction(props) {
       class: computed(job_, (job) =>
         [
           "dl-page-task-action",
+          // 这一颗必须一直是「看得见、点得到」的样子：
+          // 以前视频没下载完就压到 38% 透明度，看着像坏了/不可用。
+          // 现在不压暗（颜色由 .is-audio 提亮），点了就直说还差什么。
+          "is-audio",
           job === "loading" ? "is-loading" : "",
-          !ready_.value && job !== "loading" ? "is-disabled" : "",
         ]
           .filter(Boolean)
           .join(" "),
@@ -561,13 +564,19 @@ function DownloadV2AudioAction(props) {
         type: "button",
         title: label_,
         "aria-label": label_,
-        "aria-disabled": computed(ready_, (ready) => (ready ? "false" : "true")),
       },
       onClick(event) {
         if (event && typeof event.stopPropagation === "function") {
           event.stopPropagation();
         }
-        if (!ready_.value || job_.value === "loading") return;
+        if (job_.value === "loading") return;
+        if (!ready_.value) {
+          // 不灰、也不闷着：点一下告诉他为什么还不能提取。
+          if (window.DLUtils && window.DLUtils.toast) {
+            window.DLUtils.toast("视频还没下载完成，等下载完再提取音频");
+          }
+          return;
+        }
         vm$.methods.extractAudio(task$);
       },
     },

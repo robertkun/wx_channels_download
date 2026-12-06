@@ -16,9 +16,19 @@ import (
 
 // ParseResponse represents the response from tencent yuanbao API
 type ParseResponse struct {
-	Code int       `json:"code"`
-	Msg  string    `json:"msg"`
-	Data ParseData `json:"data"`
+	Code  int            `json:"code"`
+	Msg   string         `json:"msg"`
+	Data  ParseData      `json:"data"`
+	Error *ParseErrorErr `json:"error"`
+}
+
+// 元宝失败时返回的是 {"error":{"code":"20002","message":"登录态已过期，请重新登录"}}。
+// 原来这个结构里没有 error 字段、也不看 HTTP 状态码，401 会被当成「成功但没解析到东西」，
+// 于是上层拿着空的 exportId/generalToken 去问微信，微信回一句「此内容暂时无法播放」——
+// 用户看到的是「视频坏了」，真实原因（登录态过期）被彻底吞掉。
+type ParseErrorErr struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 type ParseData struct {
@@ -154,6 +164,27 @@ func ParseShareUrl(share_url string, cookie string) (*ParseResponse, error) {
 		log.Println("[parseShareUrl] read body failed:", err)
 		return nil, err
 	}
+	if resp.StatusCode != http.StatusOK {
+		var envelope ParseResponse
+		_ = json.Unmarshal(body_text, &envelope)
+		message := ""
+		if envelope.Error != nil {
+			message = strings.TrimSpace(envelope.Error.Message)
+		}
+		if message == "" {
+			message = strings.TrimSpace(string(body_text))
+		}
+		if message == "" {
+			message = resp.Status
+		}
+		log.Printf("[parseShareUrl] status %d: %s", resp.StatusCode, message)
+		return nil, fmt.Errorf(
+			"元宝解析接口返回 %d：%s。需要重新登录 https://yuanbao.tencent.com ，"+
+				"把新的 Cookie 写进 config.yaml 的 cloudflare.sphCookie",
+			resp.StatusCode, message,
+		)
+	}
+
 	var result ParseResponse
 	if err := json.Unmarshal(body_text, &result); err != nil {
 		log.Println("[parseShareUrl] unmarshal failed:", err)
@@ -235,6 +266,16 @@ func FetchVideoProfileWithShareUrl(share_url string, cookie string) (json.RawMes
 		log.Println("[fetch] warn: exportId (eid) is empty in playable_url")
 	}
 	log.Println("[fetch] generalToken:", general_token, "exportId:", export_id)
+	if general_token == "" || export_id == "" {
+		// 到这一步还没有 exportId/token，说明第①步没真正解析出东西（绝大多数是
+		// 元宝登录态失效）。继续往下打 get_feed_info 只会拿到「此内容暂时无法播放」，
+		// 把真实原因盖掉——这里直接说清楚。
+		return nil, errors.New(
+			"元宝没有返回可播放地址（exportId / generalToken 为空）：" +
+				"多半是 cloudflare.sphCookie 的登录态过期了。" +
+				"重新登录 https://yuanbao.tencent.com ，把新的 Cookie 写进 config.yaml",
+		)
+	}
 
 	log.Println("[fetch] step 2/2: getFeedInfo...")
 	feed_result, err := get_feed_info(export_id, general_token)

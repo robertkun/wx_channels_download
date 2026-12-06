@@ -130,6 +130,12 @@ function ScraperPageView(props) {
               );
             },
           }),
+          Show({
+            when: vm$.state.sph_cookie_expired,
+            ok() {
+              return ScraperSphCookieHint({ store: vm$ });
+            },
+          }),
           ScraperFetchedRawContent({ store: vm$ }),
           ScraperPageResult({ store: vm$ }),
         ]),
@@ -145,6 +151,104 @@ function ScraperPageView(props) {
       ThirdPartyDownloaderPanel({
         store: vm$.models.third_party_downloader,
       }),
+    ],
+  );
+}
+
+// 「登录态过期」专用提示：直接把换 cookie 的四步写在页面上，并且允许就地粘贴保存。
+// 不这么做的话，后端只能吐一句「此内容暂时无法播放」，谁都会以为是视频坏了。
+function ScraperSphCookieHint(props) {
+  const vm$ = props.store;
+  return View(
+    {
+      class: "home-sph-cookie-hint",
+      attributes: { n: "scraper-sph-cookie-hint", role: "region" },
+    },
+    [
+      View(
+        {
+          class: "home-sph-cookie-hint-head",
+          attributes: { n: "scraper-sph-cookie-hint-head" },
+        },
+        [
+          Timeless.Icon({ name: "circle-alert", size: 16 }),
+          View(
+            {
+              class: "home-sph-cookie-hint-title",
+              attributes: { n: "scraper-sph-cookie-hint-title" },
+            },
+            ["元宝登录态过期了 —— 不是这条视频坏了"],
+          ),
+        ],
+      ),
+      View(
+        {
+          class: "home-sph-cookie-hint-steps",
+          attributes: { n: "scraper-sph-cookie-hint-steps" },
+        },
+        [
+          "视频号的分享链接要靠腾讯元宝的登录态来解析。换一份新 Cookie 就好了：\n" +
+            "1. 浏览器打开 yuanbao.tencent.com，确认已登录（没登录先扫码）；\n" +
+            "2. 按 F12 → Network，随便点一个请求，右键 Copy as cURL；\n" +
+            "3. 找到 cookie: 后面那一整段（形如 a=b; c=d），整段复制；\n" +
+            "4. 粘到下面点「保存并重试」，成功后会自动重新解析当前链接。",
+        ],
+      ),
+      View(
+        {
+          class: "home-sph-cookie-hint-link",
+          type: "a",
+          attributes: {
+            n: "scraper-sph-cookie-hint-link",
+            href: "https://yuanbao.tencent.com",
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+        },
+        ["打开腾讯元宝"],
+      ),
+      Textarea({
+        store: vm$.ui.input_sph_cookie$,
+        class: "dm-textarea--compact",
+        rootAttributes: { n: "scraper-sph-cookie-textarea-root" },
+        attributes: {
+          n: "scraper-sph-cookie-textarea",
+          rows: "3",
+          spellcheck: "false",
+          "aria-label": "腾讯元宝 Cookie",
+        },
+      }),
+      View(
+        {
+          class: "home-sph-cookie-hint-actions",
+          attributes: { n: "scraper-sph-cookie-hint-actions" },
+        },
+        [
+          Button(
+            {
+              store: vm$.ui.btn_save_sph_cookie$,
+              attributes: { n: "scraper-sph-cookie-save", type: "button" },
+            },
+            [
+              computed(vm$.state.sph_cookie_saving, (saving) =>
+                saving ? "保存中" : "保存并重试",
+              ),
+            ],
+          ),
+          Show({
+            when: vm$.state.sph_cookie_notice,
+            ok() {
+              return View(
+                {
+                  class: "home-sph-cookie-hint-notice",
+                  attributes: { n: "scraper-sph-cookie-notice" },
+                },
+                [vm$.state.sph_cookie_notice],
+              );
+            },
+          }),
+        ],
+      ),
     ],
   );
 }

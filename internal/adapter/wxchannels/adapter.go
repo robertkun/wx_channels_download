@@ -236,7 +236,7 @@ func (a *ChannelsAdapter) register(d *adapter.AdapterOptions) error {
 		refresh_interval = d.Config.GetInt("channels.refreshInterval")
 		sph_cookie = d.Config.GetString("cloudflare.sphCookie")
 	}
-	r := NewWebsocketRoutes(refresh_interval, d.Cookies, sph_cookie)
+	r := NewWebsocketRoutes(refresh_interval, d.Cookies, sph_cookie, d.Config)
 	bind_platform_status_events(r, d.Bus)
 	if d.Routes != nil {
 		r.RegisterRoutes(d.Routes)
