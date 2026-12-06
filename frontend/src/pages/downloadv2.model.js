@@ -169,6 +169,23 @@ function task_media_path(raw) {
   return is_media_file_path(top) ? top : "";
 }
 
+// 公众号图文任务没有视频，但有落盘的 .html —— 图文教程也能出导演（读正文 + 看配图）。
+// 单独写一个而不复用 `task_media_path()`：那个只认音视频后缀，正好会把 .html 过滤掉。
+function task_html_path(raw) {
+  for (const file of task_record_files(raw)) {
+    const path = String(
+      (file && (file.file_path || file.filepath || file.local_path)) || "",
+    ).trim();
+    const status = String((file && file.status) || "").toLowerCase();
+    if (!path || status === "deleted") continue;
+    if ([".html", ".htm", ".mhtml"].includes(media_extension(path))) return path;
+  }
+  const top = String(
+    (raw && (raw.file_path || raw.filepath || raw.local_path)) || "",
+  ).trim();
+  return [".html", ".htm", ".mhtml"].includes(media_extension(top)) ? top : "";
+}
+
 function task_cover_url(raw) {
   const source = raw && typeof raw === "object" ? raw : {};
   return proxy_image_url(
@@ -5535,20 +5552,24 @@ function DownloadV2Model(props = {}) {
   }
 
   // 导演拉片：视频已经在本机，直接带着路径打开漫剧的导演库，不用再上传一遍大文件。
+  // 公众号图文任务没有视频，但落盘的 .html 也能出导演（控制台那边按后缀分流）。
   async function open_director(task) {
-    const raw = task_snapshot(task);
-    const title = String((raw && (raw.name || raw.title)) || "").trim();
+    const raw_task = task_snapshot(task);
+    const title = String((raw_task && (raw_task.name || raw_task.title)) || "").trim();
+    let raw = raw_task;
     let media_path = task_media_path(raw);
     if (!media_path) {
       try {
         const resolved = await resolve_task_media_path(task, raw);
+        raw = (resolved && resolved.raw) || raw;
         media_path = String((resolved && resolved.media_path) || "").trim();
       } catch (_error) {
         media_path = "";
       }
     }
+    if (!media_path) media_path = task_html_path(raw);
     if (!media_path) {
-      window.alert("这条任务还没有可用的本地视频，请先等下载完成。");
+      window.alert("这条任务还没有可用的本地文件（视频或网页），请先等下载完成。");
       return null;
     }
     const url = new URL(`${task_console_origin()}/manju`, window.location.href);
