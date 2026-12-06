@@ -560,12 +560,9 @@
   color: var(--dm-color-danger);
 }
 
-/* 「音频提取」要一直显得可用：图标用正文主色提亮，不再跟着其它动作的
-   次要灰走，也不在「视频还没下载完」时压暗。 */
-.dl-page-task-action.is-audio {
-  color: var(--dm-color-text-primary);
-}
-
+/* 「音频提取」跟其它动作同一套配色：图标用次要正文色，hover 才变主色。
+   早先这里单独提亮成 --dm-color-text-primary，结果七颗按钮里就它一颗发白，
+   看着像被选中/更重要的动作。可用性靠「不压暗」保证，不靠颜色。 */
 .dl-page-task-action.is-disabled {
   opacity: 0.38;
   cursor: default;

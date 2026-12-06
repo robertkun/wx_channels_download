@@ -551,10 +551,9 @@ function DownloadV2AudioAction(props) {
       class: computed(job_, (job) =>
         [
           "dl-page-task-action",
-          // 这一颗必须一直是「看得见、点得到」的样子：
-          // 以前视频没下载完就压到 38% 透明度，看着像坏了/不可用。
-          // 现在不压暗（颜色由 .is-audio 提亮），点了就直说还差什么。
-          "is-audio",
+          // 这颗不压暗：视频没下载完也保持「看得见、点得到」的样子，
+          // 点了就直说还差什么（以前压到 38% 透明度，看着像坏了/不可用）。
+          // 颜色和其它六颗一致，不单独提亮。
           job === "loading" ? "is-loading" : "",
         ]
           .filter(Boolean)
